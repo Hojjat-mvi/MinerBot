@@ -17,6 +17,7 @@ from .keyboards import (
     lightning_menu_keyboard, trade_keyboard, trade_menu_keyboard, reward_keyboard, LIGHTNING_LABEL, TRADE_LABEL,
     FREE_LABEL, TRAINING_LABEL, MONTHLY_LABEL, trade_section_keyboard, phone_keyboard, subscription_keyboard,
     SUBSCRIPTIONS_LABEL, RESULTS_LABEL, subscription_menu_keyboard,
+    NOVEMBER_REPORT_LABEL, DECEMBER_REPORT_LABEL, trade_results_keyboard,
 )
 from .presentation import rtl_html, telegram_text_parts
 from .xt import XTUnavailable, normalize_uid
@@ -226,7 +227,8 @@ async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         return
     # Keep existing reply-keyboard messages working during the UI transition.
     product = PRODUCTS.get(text)
-    if text in {LIGHTNING_LABEL, TRADE_LABEL, FREE_LABEL, TRAINING_LABEL, MONTHLY_LABEL, SUBSCRIPTIONS_LABEL, RESULTS_LABEL, "🏠 منوی اصلی", "💬 پشتیبانی", "🔗 ثبت‌نام با کد اهوراماین", "🔎 بررسی شرایط حساب XT"} or product or text in MENU_TEXTS or text == "💵 قیمت و درآمد دستگاه‌ها":
+    if text in {LIGHTNING_LABEL, TRADE_LABEL, FREE_LABEL, TRAINING_LABEL, MONTHLY_LABEL, SUBSCRIPTIONS_LABEL, RESULTS_LABEL,
+                NOVEMBER_REPORT_LABEL, DECEMBER_REPORT_LABEL, "🏠 منوی اصلی", "💬 پشتیبانی", "🔗 ثبت‌نام با کد اهوراماین", "🔎 بررسی شرایط حساب XT"} or product or text in MENU_TEXTS or text == "💵 قیمت و درآمد دستگاه‌ها":
         context.user_data.pop("trade_awaiting_uid", None)
         context.user_data.pop("phone_requested_until", None)
     elif context.user_data.get("phone_requested_until"):
@@ -255,6 +257,8 @@ async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await show_subscriptions(context, user_id)
     elif text == RESULTS_LABEL:
         await show_trade_results(context, user_id)
+    elif text in {NOVEMBER_REPORT_LABEL, DECEMBER_REPORT_LABEL}:
+        await show_trade_report_media(context, user_id, text)
     elif text == FREE_LABEL:
         await show_trade(context, user_id)
     elif text in {TRAINING_LABEL, MONTHLY_LABEL}:
@@ -457,5 +461,31 @@ async def show_subscriptions(context: ContextTypes.DEFAULT_TYPE, user_id: int) -
 async def show_trade_results(context: ContextTypes.DEFAULT_TYPE, user_id: int) -> None:
     if not await require_trade_phone(context, user_id):
         return
-    await send_text(context, user_id, TRADE_PERFORMANCE_TEXT, trade_section_keyboard(),
+    await send_text(context, user_id, TRADE_PERFORMANCE_TEXT, trade_results_keyboard(),
                     bold_lines=("برآیند ۴۵ روز گذشته",))
+
+
+
+async def show_trade_report_media(context: ContextTypes.DEFAULT_TYPE, user_id: int, label: str) -> None:
+    if not await require_trade_phone(context, user_id):
+        return
+    is_photo = label == NOVEMBER_REPORT_LABEL
+    path = ASSET_DIR / ("trade-summary-nov.jpg" if is_photo else "trade-summary.mp4")
+    try:
+        media = path.open("rb")
+    except OSError:
+        logger.warning("Trade report media unavailable: %s", path.name)
+        await send_text(context, user_id, "فایل گزارش فعلاً در دسترس نیست.", trade_results_keyboard())
+        return
+    with media:
+        if is_photo:
+            await context.bot.send_photo(
+                chat_id=user_id, photo=media, caption=rtl_html(label),
+                parse_mode=ParseMode.HTML, reply_markup=trade_results_keyboard(),
+            )
+        else:
+            await context.bot.send_video(
+                chat_id=user_id, video=media, caption=rtl_html(label),
+                parse_mode=ParseMode.HTML, reply_markup=trade_results_keyboard(),
+                supports_streaming=True, write_timeout=120,
+            )

@@ -11,6 +11,8 @@ FREE_LABEL = "🎁 عضویت رایگان کانال VIP"
 MONTHLY_LABEL = "💳 اشتراک با پرداخت هزینه"
 SUBSCRIPTIONS_LABEL = "🎟 دریافت اشتراک"
 RESULTS_LABEL = "📊 برآیند معاملات"
+NOVEMBER_REPORT_LABEL = "🖼 گزارش معاملات نوامبر"
+DECEMBER_REPORT_LABEL = "🎬 گزارش معاملات ۶، ۷ و ۸ دسامبر"
 
 LIGHTNING_LABEL = "⚡ دستگاه‌های لایتنینگ"
 TRADE_LABEL = "📈 اتاق ترید اهورا ماین"
@@ -144,6 +146,14 @@ def trade_section_keyboard() -> ReplyKeyboardMarkup:
         [KeyboardButton("💬 پشتیبانی", style="success")],
         [KeyboardButton("↩️ بازگشت به اتاق ترید")],
         [KeyboardButton("🏠 منوی اصلی")],
+    ], resize_keyboard=True, is_persistent=False, one_time_keyboard=False)
+
+
+def trade_results_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup([
+        [KeyboardButton(NOVEMBER_REPORT_LABEL)],
+        [KeyboardButton(DECEMBER_REPORT_LABEL)],
+        *trade_section_keyboard().keyboard,
     ], resize_keyboard=True, is_persistent=False, one_time_keyboard=False)
 
 
