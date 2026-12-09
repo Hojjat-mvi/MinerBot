@@ -440,28 +440,27 @@ class TradeSupportPerformanceTests(unittest.IsolatedAsyncioTestCase):
         from pathlib import Path
 
         from minerbot.keyboards import (
-            DECEMBER_REPORT_LABEL, NOVEMBER_REPORT_LABEL, RESULTS_LABEL,
-            TRAINING_LABEL, XT_TUTORIAL_VIDEOS,
+            REPORTS_MEDIA_LABEL, RESULTS_LABEL, TRAINING_LABEL, TUTORIALS_MEDIA_LABEL,
         )
 
         self.bot.send_video = AsyncMock()
-        for menu_label, assets in (
-            (RESULTS_LABEL, {NOVEMBER_REPORT_LABEL: "trade-summary-nov.jpg",
-                             DECEMBER_REPORT_LABEL: "trade-summary.mp4"}),
-            (TRAINING_LABEL, XT_TUTORIAL_VIDEOS),
+        for menu_label, media_label in (
+            (RESULTS_LABEL, REPORTS_MEDIA_LABEL),
+            (TRAINING_LABEL, TUTORIALS_MEDIA_LABEL),
         ):
             await self.text(menu_label)
             keyboard = self.bot.send_message.call_args.kwargs["reply_markup"]
-            labels = {button.text for row in keyboard.keyboard for button in row}
-            self.assertTrue(assets.keys() <= labels)
-            for label, filename in assets.items():
-                with self.subTest(label=label):
-                    await self.text(label)
-                    media_type = "photo" if filename.endswith(".jpg") else "video"
-                    send = getattr(self.bot, f"send_{media_type}")
-                    kwargs = send.await_args.kwargs
-                    self.assertEqual(kwargs["chat_id"], self.user.id)
-                    self.assertEqual(Path(kwargs[media_type].name).name, filename)
+            self.assertEqual(keyboard.keyboard[0][0].text, media_label)
+            await self.text(media_label)
+
+        photo = self.bot.send_photo.await_args.kwargs
+        self.assertEqual(Path(photo["photo"].name).name, "trade-summary-nov.jpg")
+        self.assertIn("ماه نوامبر", photo["caption"])
+        videos = [call.kwargs for call in self.bot.send_video.await_args_list]
+        self.assertEqual([Path(video["video"].name).name for video in videos],
+                         ["trade-summary.mp4", "exchange-tutorial-telegram.mp4", "exchange-tutorial2.mp4"])
+        self.assertIn("اموزش استفاده سیگنال های کانال", videos[1]["caption"])
+        self.assertIn("سیو سود", videos[2]["caption"])
 
     async def test_legacy_trade_contact_only_shows_trading_support(self):
         await self.callback("trade")

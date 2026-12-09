@@ -18,7 +18,7 @@ from .keyboards import (
     FREE_LABEL, TRAINING_LABEL, MONTHLY_LABEL, trade_section_keyboard, phone_keyboard, subscription_keyboard,
     SUBSCRIPTIONS_LABEL, RESULTS_LABEL, subscription_menu_keyboard,
     NOVEMBER_REPORT_LABEL, DECEMBER_REPORT_LABEL, trade_results_keyboard,
-    XT_TUTORIAL_VIDEOS, trade_training_keyboard,
+    REPORTS_MEDIA_LABEL, TUTORIALS_MEDIA_LABEL, XT_TUTORIAL_VIDEOS, trade_training_keyboard,
 )
 from .presentation import rtl_html, telegram_text_parts
 from .xt import XTUnavailable, normalize_uid
@@ -216,6 +216,10 @@ async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         "اشتراک با پرداخت هزینه": MONTHLY_LABEL,
         "دریافت اشتراک": SUBSCRIPTIONS_LABEL,
         "برآیند معاملات": RESULTS_LABEL,
+        "🖼 گزارش معاملات نوامبر": REPORTS_MEDIA_LABEL,
+        DECEMBER_REPORT_LABEL: REPORTS_MEDIA_LABEL,
+        "🎬 آموزش XT — ویدیوی اول": TUTORIALS_MEDIA_LABEL,
+        "🎬 آموزش XT — ویدیوی دوم": TUTORIALS_MEDIA_LABEL,
         "اشتراک رایگان": FREE_LABEL,
         "آموزش کار با صرافی XT": TRAINING_LABEL,
         "اشتراک ماهانه": MONTHLY_LABEL,
@@ -229,7 +233,7 @@ async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     # Keep existing reply-keyboard messages working during the UI transition.
     product = PRODUCTS.get(text)
     if text in {LIGHTNING_LABEL, TRADE_LABEL, FREE_LABEL, TRAINING_LABEL, MONTHLY_LABEL, SUBSCRIPTIONS_LABEL, RESULTS_LABEL,
-                NOVEMBER_REPORT_LABEL, DECEMBER_REPORT_LABEL, *XT_TUTORIAL_VIDEOS, "🏠 منوی اصلی", "💬 پشتیبانی", "🔗 ثبت‌نام با کد اهوراماین", "🔎 بررسی شرایط حساب XT"} or product or text in MENU_TEXTS or text == "💵 قیمت و درآمد دستگاه‌ها":
+                REPORTS_MEDIA_LABEL, TUTORIALS_MEDIA_LABEL, "🏠 منوی اصلی", "💬 پشتیبانی", "🔗 ثبت‌نام با کد اهوراماین", "🔎 بررسی شرایط حساب XT"} or product or text in MENU_TEXTS or text == "💵 قیمت و درآمد دستگاه‌ها":
         context.user_data.pop("trade_awaiting_uid", None)
         context.user_data.pop("phone_requested_until", None)
     elif context.user_data.get("phone_requested_until"):
@@ -258,12 +262,13 @@ async def handle_messages(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await show_subscriptions(context, user_id)
     elif text == RESULTS_LABEL:
         await show_trade_results(context, user_id)
-    elif text in {NOVEMBER_REPORT_LABEL, DECEMBER_REPORT_LABEL}:
-        await show_trade_report_media(context, user_id, text)
-    elif text in XT_TUTORIAL_VIDEOS:
+    elif text == REPORTS_MEDIA_LABEL:
+        await show_trade_report_media(context, user_id)
+    elif text == TUTORIALS_MEDIA_LABEL:
         if await require_trade_phone(context, user_id):
-            await send_trade_media(context, user_id, text, XT_TUTORIAL_VIDEOS[text],
-                                   trade_training_keyboard())
+            keyboard = trade_training_keyboard()
+            for title, filename in XT_TUTORIAL_VIDEOS.items():
+                await send_trade_media(context, user_id, title, filename, keyboard)
     elif text == FREE_LABEL:
         await show_trade(context, user_id)
     elif text in {TRAINING_LABEL, MONTHLY_LABEL}:
@@ -399,7 +404,7 @@ async def show_trade_section(context: ContextTypes.DEFAULT_TYPE, user_id: int, *
     if not await require_trade_phone(context, user_id):
         return
     text = (
-        "🎓 آموزش کار با صرافی XT\n\nبرای تماشای آموزش، یکی از ویدیوهای زیر را انتخاب کنید."
+        "🎓 آموزش کار با صرافی XT\n\nبرای دریافت هر دو ویدیوی آموزشی، دکمهٔ تماشای ویدیوهای آموزشی XT را بزنید."
         if training else
         VIP_SUBSCRIPTION_TEXT
     )
@@ -471,12 +476,13 @@ async def show_trade_results(context: ContextTypes.DEFAULT_TYPE, user_id: int) -
 
 
 
-async def show_trade_report_media(context: ContextTypes.DEFAULT_TYPE, user_id: int, label: str) -> None:
+async def show_trade_report_media(context: ContextTypes.DEFAULT_TYPE, user_id: int) -> None:
     if not await require_trade_phone(context, user_id):
         return
-    is_photo = label == NOVEMBER_REPORT_LABEL
-    filename = "trade-summary-nov.jpg" if is_photo else "trade-summary.mp4"
-    await send_trade_media(context, user_id, label, filename, trade_results_keyboard(), is_photo=is_photo)
+    keyboard = trade_results_keyboard()
+    await send_trade_media(context, user_id, NOVEMBER_REPORT_LABEL, "trade-summary-nov.jpg",
+                           keyboard, is_photo=True)
+    await send_trade_media(context, user_id, DECEMBER_REPORT_LABEL, "trade-summary.mp4", keyboard)
 
 
 async def send_trade_media(context, user_id: int, label: str, filename: str, keyboard, *,

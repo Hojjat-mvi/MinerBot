@@ -11,7 +11,9 @@ FREE_LABEL = "🎁 عضویت رایگان کانال VIP"
 MONTHLY_LABEL = "💳 اشتراک با پرداخت هزینه"
 SUBSCRIPTIONS_LABEL = "🎟 دریافت اشتراک"
 RESULTS_LABEL = "📊 برآیند معاملات"
-NOVEMBER_REPORT_LABEL = "🖼 گزارش معاملات نوامبر"
+REPORTS_MEDIA_LABEL = "📂 مشاهده گزارش‌های معاملات"
+TUTORIALS_MEDIA_LABEL = "🎬 تماشای ویدیوهای آموزشی XT"
+NOVEMBER_REPORT_LABEL = "🖼 گزارش ماه نوامبر"
 DECEMBER_REPORT_LABEL = "🎬 گزارش معاملات ۶، ۷ و ۸ دسامبر"
 
 LIGHTNING_LABEL = "⚡ دستگاه‌های لایتنینگ"
@@ -151,21 +153,20 @@ def trade_section_keyboard() -> ReplyKeyboardMarkup:
 
 def trade_results_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup([
-        [KeyboardButton(NOVEMBER_REPORT_LABEL)],
-        [KeyboardButton(DECEMBER_REPORT_LABEL)],
+        [KeyboardButton(REPORTS_MEDIA_LABEL)],
         *trade_section_keyboard().keyboard,
     ], resize_keyboard=True, is_persistent=False, one_time_keyboard=False)
 
 
 XT_TUTORIAL_VIDEOS = {
-    "🎬 آموزش XT — ویدیوی اول": "exchange-tutorial-telegram.mp4",
-    "🎬 آموزش XT — ویدیوی دوم": "exchange-tutorial2.mp4",
+    "اموزش استفاده سیگنال های کانال": "exchange-tutorial-telegram.mp4",
+    "سیو سود": "exchange-tutorial2.mp4",
 }
 
 
 def trade_training_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup([
-        *([KeyboardButton(label)] for label in XT_TUTORIAL_VIDEOS),
+        [KeyboardButton(TUTORIALS_MEDIA_LABEL)],
         *trade_section_keyboard().keyboard,
     ], resize_keyboard=True, is_persistent=False, one_time_keyboard=False)
 
