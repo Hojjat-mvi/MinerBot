@@ -436,6 +436,33 @@ class TradeSupportPerformanceTests(unittest.IsolatedAsyncioTestCase):
         for value in ["۷۳ معامله", "۵۶ تارگت", "۱۷ استاپ", "4,325.73", "-850", "3,475.73"]:
             self.assertIn(value, sent["text"])
 
+    async def test_trade_media_buttons_send_the_expected_assets(self):
+        from pathlib import Path
+
+        from minerbot.keyboards import (
+            DECEMBER_REPORT_LABEL, NOVEMBER_REPORT_LABEL, RESULTS_LABEL,
+            TRAINING_LABEL, XT_TUTORIAL_VIDEOS,
+        )
+
+        self.bot.send_video = AsyncMock()
+        for menu_label, assets in (
+            (RESULTS_LABEL, {NOVEMBER_REPORT_LABEL: "trade-summary-nov.jpg",
+                             DECEMBER_REPORT_LABEL: "trade-summary.mp4"}),
+            (TRAINING_LABEL, XT_TUTORIAL_VIDEOS),
+        ):
+            await self.text(menu_label)
+            keyboard = self.bot.send_message.call_args.kwargs["reply_markup"]
+            labels = {button.text for row in keyboard.keyboard for button in row}
+            self.assertTrue(assets.keys() <= labels)
+            for label, filename in assets.items():
+                with self.subTest(label=label):
+                    await self.text(label)
+                    media_type = "photo" if filename.endswith(".jpg") else "video"
+                    send = getattr(self.bot, f"send_{media_type}")
+                    kwargs = send.await_args.kwargs
+                    self.assertEqual(kwargs["chat_id"], self.user.id)
+                    self.assertEqual(Path(kwargs[media_type].name).name, filename)
+
     async def test_legacy_trade_contact_only_shows_trading_support(self):
         await self.callback("trade")
         await self.callback("contact")

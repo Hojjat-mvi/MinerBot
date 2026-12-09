@@ -157,6 +157,19 @@ def trade_results_keyboard() -> ReplyKeyboardMarkup:
     ], resize_keyboard=True, is_persistent=False, one_time_keyboard=False)
 
 
+XT_TUTORIAL_VIDEOS = {
+    "🎬 آموزش XT — ویدیوی اول": "exchange-tutorial-telegram.mp4",
+    "🎬 آموزش XT — ویدیوی دوم": "exchange-tutorial2.mp4",
+}
+
+
+def trade_training_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup([
+        *([KeyboardButton(label)] for label in XT_TUTORIAL_VIDEOS),
+        *trade_section_keyboard().keyboard,
+    ], resize_keyboard=True, is_persistent=False, one_time_keyboard=False)
+
+
 def phone_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup([
         [KeyboardButton("📱 اشتراک‌گذاری شمارهٔ من", request_contact=True, style="success")],

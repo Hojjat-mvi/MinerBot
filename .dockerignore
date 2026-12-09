@@ -13,3 +13,6 @@ dist/
 data/
 *.sqlite3
 *.sqlite3-*
+
+# The bot uses the compressed Telegram copy.
+asset/exchange-tutorial.mp4
