@@ -406,7 +406,7 @@ class NestedSubscriptionTests(unittest.IsolatedAsyncioTestCase):
         await self.callback("trade:check")
         await self.text(RESULTS_LABEL)
         self.assertNotIn("trade_awaiting_uid", self.context.user_data)
-        self.assertIn("Trading Performance", self.bot.send_message.call_args.kwargs["text"])
+        self.assertIn("بازهٔ موردنظر", self.bot.send_message.call_args.kwargs["text"])
         self.verifier.verify.assert_not_awaited()
 
     async def test_uid_saved_with_result_status(self):
@@ -430,7 +430,10 @@ class TradeSupportPerformanceTests(unittest.IsolatedAsyncioTestCase):
     text = TradeFlowTests.text
 
     async def test_performance_report_has_bold_period_and_supplied_totals(self):
+        from minerbot.keyboards import SEPTEMBER_OCTOBER_REPORT_LABEL
+
         await self.callback("trade:results")
+        await self.text(SEPTEMBER_OCTOBER_REPORT_LABEL)
         sent = self.bot.send_message.call_args.kwargs
         self.assertIn("<b>\u200fبرآیند ۴۵ روز گذشته</b>", sent["text"])
         for value in ["۷۳ معامله", "۵۶ تارگت", "۱۷ استاپ", "4,325.73", "-850", "3,475.73"]:
@@ -440,18 +443,27 @@ class TradeSupportPerformanceTests(unittest.IsolatedAsyncioTestCase):
         from pathlib import Path
 
         from minerbot.keyboards import (
-            REPORTS_MEDIA_LABEL, RESULTS_LABEL, TRAINING_LABEL, TUTORIALS_MEDIA_LABEL,
+            DECEMBER_REPORT_LABEL, NOVEMBER_REPORT_LABEL, RESULTS_LABEL,
+            SEPTEMBER_OCTOBER_REPORT_LABEL, TRAINING_LABEL, TUTORIALS_MEDIA_LABEL,
         )
 
         self.bot.send_video = AsyncMock()
-        for menu_label, media_label in (
-            (RESULTS_LABEL, REPORTS_MEDIA_LABEL),
-            (TRAINING_LABEL, TUTORIALS_MEDIA_LABEL),
-        ):
-            await self.text(menu_label)
-            keyboard = self.bot.send_message.call_args.kwargs["reply_markup"]
-            self.assertEqual(keyboard.keyboard[0][0].text, media_label)
-            await self.text(media_label)
+        await self.text(RESULTS_LABEL)
+        keyboard = self.bot.send_message.call_args.kwargs["reply_markup"]
+        self.assertEqual([row[0].text for row in keyboard.keyboard[:3]],
+                         [SEPTEMBER_OCTOBER_REPORT_LABEL, NOVEMBER_REPORT_LABEL, DECEMBER_REPORT_LABEL])
+        self.bot.send_photo.assert_not_awaited()
+        self.bot.send_video.assert_not_awaited()
+        await self.text(NOVEMBER_REPORT_LABEL)
+        self.bot.send_video.assert_not_awaited()
+        await self.text(DECEMBER_REPORT_LABEL)
+        self.bot.send_photo.assert_awaited_once()
+        self.bot.send_video.assert_awaited_once()
+
+        await self.text(TRAINING_LABEL)
+        keyboard = self.bot.send_message.call_args.kwargs["reply_markup"]
+        self.assertEqual(keyboard.keyboard[0][0].text, TUTORIALS_MEDIA_LABEL)
+        await self.text(TUTORIALS_MEDIA_LABEL)
 
         photo = self.bot.send_photo.await_args.kwargs
         self.assertEqual(Path(photo["photo"].name).name, "trade-summary-nov.jpg")
