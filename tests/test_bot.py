@@ -223,13 +223,14 @@ class CatalogMenuTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.bot.send_message.call_args.kwargs["text"], rtl_html(catalog_summary()))
 
     def test_catalog_matches_source_snapshot_and_currency_disclosure(self):
-        expected = {"1": (1020, 50), "2": (1400, 75), "3": (4050, 250), "4": (6750, 410)}
+        expected = {"1": (790, 20, 8), "2": (1150, 40, 5), "3": (3150, 100, 0),
+                    "4": (5050, 170, 0), "5": (2850, 155, 6), "6": (4550, 210, 4)}
         for product in PRODUCTS.values():
             product_id = product["order_callback"].removeprefix("order_delivery")
-            self.assertEqual((product["price_usdt"], product["monthly_income_usd"]), expected[product_id])
+            self.assertEqual((product["price_usd"], product["monthly_income_usd"], product["stock"]), expected[product_id])
             card = product_card(product)
             self.assertIn("۱ دلار ≈ ۱ USDT", card)
-            self.assertIn("ارقام موقت", card)
+            self.assertIn("موجودی اعلام‌شده", card)
             self.assertEqual(card.count("USDT"), 3)
 
 

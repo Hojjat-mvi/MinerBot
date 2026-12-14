@@ -22,6 +22,10 @@ TRADE_LABEL = "📈 اتاق ترید اهورا ماین"
 PRODUCT_IDS = {product["order_callback"].removeprefix("order_delivery"): label for label, product in PRODUCTS.items()}
 
 
+# Display rows use the existing product IDs so previously sent buttons keep working.
+LIGHTNING_MODEL_ROWS = (("1", "2"), ("5", "3"), ("6", "4"))
+
+
 def button(text: str, data: str, style: str | None = None) -> InlineKeyboardButton:
     return InlineKeyboardButton(text, callback_data=data, style=style)
 
@@ -37,8 +41,10 @@ def channel_keyboard(settings: Settings) -> InlineKeyboardMarkup:
 
 def lightning_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [button("🔹 مدل دو کانال", "product:1", "primary"), button("🔹 مدل چهار کانال", "product:2", "primary")],
-        [button("💎 مدل شش کانال", "product:3", "primary"), button("💎 مدل ده کانال", "product:4", "primary")],
+        *[
+            [button(PRODUCT_IDS[product_id], f"product:{product_id}", "primary") for product_id in row]
+            for row in LIGHTNING_MODEL_ROWS
+        ],
         [button("💵 قیمت و درآمد همهٔ مدل‌ها", "prices", "success")],
         [button("🤝 درخواست نمایندگی", "agency"), button("💬 ارتباط با ما", "contact")],
     ])
@@ -76,7 +82,8 @@ def product_keyboard(product: Product) -> InlineKeyboardMarkup:
 
     return InlineKeyboardMarkup([
         [detail("💵 قیمت و روش سفارش", product["order_callback"], "success")],
-        [detail("💰 درآمد دستگاه", product["income_callback"]), detail("🎬 آموزش راه‌اندازی", product["setup_callback"])],
+        [detail("💰 درآمد دستگاه", product["income_callback"])]
+        + ([detail("🎬 آموزش راه‌اندازی", product["setup_callback"])] if product["setup_callback"] else []),
         [detail("⚡ برق و اینترنت", "power_internet"), detail("🛡 گارانتی", "warranty")],
         [detail("🔧 نگهداری دستگاه", "setup_maintenance"), detail("🔌 وسایل موردنیاز", "tools")],
         [button("💬 مشاوره خرید", "contact", "primary")],
@@ -88,8 +95,10 @@ def product_keyboard(product: Product) -> InlineKeyboardMarkup:
 def lightning_menu_keyboard() -> ReplyKeyboardMarkup:
     """Show device shortcuts while allowing Telegram to dismiss the keyboard."""
     return ReplyKeyboardMarkup([
-        [KeyboardButton("مدل دو کانال 🚀", style="primary"), KeyboardButton("مدل چهار کانال 🚀", style="primary")],
-        [KeyboardButton("مدل شش کانال 🚀", style="primary"), KeyboardButton("مدل ده کانال 🚀", style="primary")],
+        *[
+            [KeyboardButton(PRODUCT_IDS[product_id], style="primary") for product_id in row]
+            for row in LIGHTNING_MODEL_ROWS
+        ],
         [KeyboardButton("💵 قیمت و درآمد دستگاه‌ها", style="success")],
         [KeyboardButton("اخذ نمایندگی 👨‍💼"), KeyboardButton("ارتباط با ما 📧")],
         [KeyboardButton("🏠 منوی اصلی")],

@@ -11,14 +11,13 @@ class Product(TypedDict):
     order_callback: str
     income_callback: str
     setup_callback: str
-    price_usdt: int
+    price_usd: int
     monthly_income_usd: int
-    source_url: str
-    source_checked: str
+    stock: int
 
 
-CONVERSION_NOTE = "درآمد: معادل تقریبی با فرض ۱ دلار ≈ ۱ USDT؛ پیش از کسر هزینه‌ها."
-CATALOG_NOTE = "ارقام موقت کاتالوگ سایت؛ قیمت نهایی و عملکرد باید تأیید شوند."
+CONVERSION_NOTE = "معادل تتر با فرض ۱ دلار ≈ ۱ USDT نمایش داده شده است."
+CATALOG_NOTE = "منبع قیمت و موجودی: تصویر اهوراماین، ۲۰۲۶/۱۲/۱۴. برای تأیید قیمت و موجودی با فروش تماس بگیرید."
 INCOME_DISCLAIMER = "درآمدهای اعلام‌شده صرفاً تخمینی بوده و تضمینی نیستند؛ میزان درآمد با توجه به شرایط شبکه لایتنینگ، حجم تراکنش‌ها و نوسانات بازار متغیر خواهد بود."
 PERSIAN_DIGITS = str.maketrans("0123456789,", "۰۱۲۳۴۵۶۷۸۹٬")
 
@@ -28,9 +27,13 @@ def amount(value: int) -> str:
 
 
 def financial_lines(product: Product) -> str:
+    price = amount(product["price_usd"])
+    income = amount(product["monthly_income_usd"])
+    stock = f"{amount(product['stock'])} دستگاه" if product["stock"] else "ناموجود"
     return (
-        f"💵 قیمت کاتالوگ: {amount(product['price_usdt'])} USDT\n"
-        f"💰 درآمد تقریبی ماهانه: ≈ {amount(product['monthly_income_usd'])} USDT"
+        f"💵 قیمت: {price} دلار (≈ {price} USDT)\n"
+        f"💰 برآورد درآمد ماهانه: {income} دلار (≈ {income} USDT)\n"
+        f"📦 موجودی اعلام‌شده: {stock}"
     )
 
 
@@ -44,11 +47,11 @@ def financial_details(product: Product, *, income: bool = False) -> str:
     text += f"\n\n{INCOME_DISCLAIMER}"
     if not income:
         text += "\n\nبرای ثبت درخواست، از بخش «ارتباط با ما» نام خانوادگی، شمارهٔ تماس، شهر و تعداد دستگاه را برای مشاور فروش ارسال کنید."
-    return text + f"\n\nمنبع: {product['source_url']}\nتاریخ بررسی: {product['source_checked']}"
+    return text
 
 
 def catalog_summary() -> str:
     lines = ["💵 قیمت و درآمد دستگاه‌ها", ""]
-    for product in sorted(PRODUCTS.values(), key=lambda item: item["price_usdt"]):
+    for product in sorted(PRODUCTS.values(), key=lambda item: item["price_usd"]):
         lines.extend([product["description"].splitlines()[0], financial_lines(product), ""])
     return "\n".join(lines) + f"\n{CONVERSION_NOTE}\n{CATALOG_NOTE}\n\n{INCOME_DISCLAIMER}"

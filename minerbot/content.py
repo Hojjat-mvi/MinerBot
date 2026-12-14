@@ -1,4 +1,4 @@
-"""Catalog snapshot from the supplied Ahura product page (2026-10-27)."""
+"""Lightning catalog and bot copy."""
 
 PRODUCTS = {
     'مدل چهار کانال 🚀': {
@@ -12,10 +12,9 @@ PRODUCTS = {
         'order_callback': 'order_delivery2',
         'income_callback': 'income1',
         'setup_callback': 'fourChannelDeviceSetupCallback',
-        'price_usdt': 1400,
-        'monthly_income_usd': 75,
-        'source_url': 'https://ahuraminer.com/products/lightning-nodes',
-        'source_checked': '2026-10-27',
+        'price_usd': 1150,
+        'monthly_income_usd': 40,
+        'stock': 5,
     },
     'مدل دو کانال 🚀': {
         'description': """مدل دو کانال 🚀
@@ -28,10 +27,9 @@ PRODUCTS = {
         'order_callback': 'order_delivery1',
         'income_callback': 'income2',
         'setup_callback': 'twoChannelDeviceSetupCallback',
-        'price_usdt': 1020,
-        'monthly_income_usd': 50,
-        'source_url': 'https://ahuraminer.com/products/lightning-nodes',
-        'source_checked': '2026-10-27',
+        'price_usd': 790,
+        'monthly_income_usd': 20,
+        'stock': 8,
     },
     'مدل شش کانال 🚀': {
         'description': """مدل شش کانال 🚀
@@ -44,10 +42,9 @@ PRODUCTS = {
         'order_callback': 'order_delivery3',
         'income_callback': 'income3',
         'setup_callback': 'sixChannelDeviceSetupCallback',
-        'price_usdt': 4050,
-        'monthly_income_usd': 250,
-        'source_url': 'https://ahuraminer.com/products/lightning-nodes',
-        'source_checked': '2026-10-27',
+        'price_usd': 3150,
+        'monthly_income_usd': 100,
+        'stock': 0,
     },
     'مدل ده کانال 🚀': {
         'description': """مدل ده کانال 💎
@@ -62,10 +59,29 @@ PRODUCTS = {
         'order_callback': 'order_delivery4',
         'income_callback': 'income4',
         'setup_callback': 'tenChannelDeviceSetupCallback',
-        'price_usdt': 6750,
-        'monthly_income_usd': 410,
-        'source_url': 'https://ahuraminer.com/products/lightning-nodes',
-        'source_checked': '2026-10-27',
+        'price_usd': 5050,
+        'monthly_income_usd': 170,
+        'stock': 0,
+    },
+    'مدل پنج کانال 🚀': {
+        'description': 'مدل پنج کانال 🚀\n\n• ۵ کانال',
+        'image': '',
+        'order_callback': 'order_delivery5',
+        'income_callback': 'income5',
+        'setup_callback': '',
+        'price_usd': 2850,
+        'monthly_income_usd': 155,
+        'stock': 6,
+    },
+    'مدل هشت کانال 🚀': {
+        'description': 'مدل هشت کانال 🚀\n\n• ۸ کانال',
+        'image': '',
+        'order_callback': 'order_delivery6',
+        'income_callback': 'income6',
+        'setup_callback': '',
+        'price_usd': 4550,
+        'monthly_income_usd': 210,
+        'stock': 4,
     },
 }
 
