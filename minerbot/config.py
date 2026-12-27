@@ -16,9 +16,9 @@ ASSET_DIR = BASE_DIR / "asset"
 class Settings:
     token: str = field(repr=False)
     data_dir: Path = BASE_DIR / "data"
-    required_channel_id: str = "@Ahuraminenode"
-    channel_url: str = "https://t.me/Ahuraminenode"
-    additional_channel_ids: tuple[str, ...] = ("@ahuramine",)
+    required_channel_id: str = "@Ahuramine"
+    channel_url: str = "https://t.me/Ahuramine"
+    additional_channel_ids: tuple[str, ...] = ("@ahurafinance",)
 
     xt_api_key: str = field(default="", repr=False)
     xt_api_secret: str = field(default="", repr=False)
@@ -71,8 +71,8 @@ def load_settings() -> Settings:
     return Settings(
         token=token,
         data_dir=Path(os.getenv("DATA_DIR", str(BASE_DIR / "data"))).expanduser().resolve(),
-        required_channel_id=os.getenv("REQUIRED_CHANNEL_ID", "@Ahuraminenode"),
-        channel_url=os.getenv("CHANNEL_URL", "https://t.me/Ahuraminenode"),
+        required_channel_id=os.getenv("REQUIRED_CHANNEL_ID", "@Ahuramine"),
+        channel_url=os.getenv("CHANNEL_URL", "https://t.me/Ahuramine"),
         xt_api_key=os.getenv("XT_API_KEY", "").strip(),
         xt_api_secret=os.getenv("XT_API_SECRET", "").strip(),
         xt_referral_code=os.getenv("XT_REFERRAL_CODE", "").strip(),
@@ -81,7 +81,7 @@ def load_settings() -> Settings:
         xt_reward_channel_id=int(raw_channel) if raw_channel else None,
         trade_admin_ids=tuple(int(value) for value in admin_values),
         additional_channel_ids=tuple(
-            channel.strip() for channel in os.getenv("ADDITIONAL_CHANNEL_IDS", "@ahuramine").split(",")
+            channel.strip() for channel in os.getenv("ADDITIONAL_CHANNEL_IDS", "@ahurafinance").split(",")
             if channel.strip()
         ),
         support_group_id=int(raw_support_group) if raw_support_group else None,

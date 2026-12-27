@@ -113,7 +113,7 @@ secrets and local virtual environments are not tracked. Stop local polling befor
 starting the server instance. The website requires no port/proxy changes.
 
 Required membership includes the primary `REQUIRED_CHANNEL_ID` and the comma-separated
-usernames in `ADDITIONAL_CHANNEL_IDS` (default: `@ahuramine`). Make the bot an
+usernames in `ADDITIONAL_CHANNEL_IDS` (default: `@ahurafinance`). Make the bot an
 administrator in every required channel. Users must join all listed channels.
 
 ## Two-section menu and XT eligibility

@@ -273,10 +273,10 @@ class MultipleChannelTests(unittest.IsolatedAsyncioTestCase):
         ]
         await callback_handler(self.callback_update("product:1"), self.context)
         self.bot.send_photo.assert_not_awaited()
-        self.assertEqual(self.bot.get_chat_member.call_args.args[0], "@ahuramine")
+        self.assertEqual(self.bot.get_chat_member.call_args.args[0], "@ahurafinance")
         markup = self.bot.send_message.call_args.kwargs["reply_markup"]
         self.assertEqual([row[0].url for row in markup.inline_keyboard[:-1]],
-                         ["https://t.me/Ahuraminenode", "https://t.me/ahuramine"])
+                         ["https://t.me/Ahuramine", "https://t.me/ahurafinance"])
 
     async def test_member_of_both_can_open_device(self):
         await callback_handler(self.callback_update("product:1"), self.context)
@@ -284,7 +284,7 @@ class MultipleChannelTests(unittest.IsolatedAsyncioTestCase):
         self.bot.send_photo.assert_awaited_once()
 
     def test_channels_are_deduplicated(self):
-        settings = Settings(token="fake", additional_channel_ids=("@ahuraminenode", "@ahuramine", "@AHURAMINE"))
+        settings = Settings(token="fake", additional_channel_ids=("@Ahuramine", "@ahurafinance", "@AHURAFINANCE"))
         self.assertEqual(len(settings.required_channels), 2)
 
 
