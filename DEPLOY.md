@@ -2,8 +2,9 @@
 
 Repository: git@github.com:Hojjat-mvi/MinerBot.git
 Branch: main
-Deploy in `/opt/minerbot` as a separate Docker Compose project. No ports are
-published; the existing website keeps its current configuration.
+Deploy in `/opt/minerbot` as a separate Docker Compose project. The bot and
+authenticated ticket receiver use the existing bot token. Caddy serves the
+receiver at `bot-api.ahuraminer.com` over HTTPS. The website itself is unchanged.
 
 ## First deployment
 
@@ -39,6 +40,9 @@ Configure `XT_REWARD_CHANNEL_ID` with the private numeric channel ID and
 `TRADE_ADMIN_IDS` with trusted Telegram admin IDs. The bot needs Invite Users
 permission in the private channel. Revoke the old shared invite in Telegram;
 `XT_REWARD_CHANNEL_URL` is legacy and is no longer distributed.
+Set `SUPPORT_GROUP_ID` to the support supergroup's numeric `-100...` ID and set
+`TICKET_INGRESS_SECRET` to a random value of at least 32 characters. Use the same
+secret in the website VPS `.env.backend`. Keep both environment files private.
 The bot must be an administrator in both required public channels. If XT has an
 IP allowlist, authorize the VPS public outbound IP. Enable server time sync for
 signed API requests. `.env` is local to each machine and never committed.
@@ -47,7 +51,8 @@ Build before stopping the PC instance:
 
 ```bash
 docker compose config --quiet
-docker compose build bot
+docker compose --profile https config --quiet
+docker compose --profile https build bot ticket_api
 ```
 
 After a successful build, stop the PC instance from the PC project directory:
@@ -60,9 +65,9 @@ Then start on the VPS:
 
 ```bash
 cd /opt/minerbot
-docker compose up -d bot
+docker compose --profile https up -d bot ticket_api caddy
 docker compose ps
-docker compose logs --tail 100 -f bot
+docker compose --profile https logs --tail 100 -f bot ticket_api caddy
 ```
 
 Ctrl+C leaves log following without stopping the bot. Run only one polling
@@ -77,8 +82,8 @@ Commit and push changes from the PC. Then on the VPS:
 ```bash
 cd /opt/minerbot
 git pull --ff-only origin main
-docker compose up -d --build bot
-docker compose logs --tail 100 bot
+docker compose --profile https up -d --build bot ticket_api caddy
+docker compose --profile https logs --tail 100 bot ticket_api caddy
 ```
 
 After editing server `.env`, `docker compose up -d bot` recreates the container

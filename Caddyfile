@@ -1,0 +1,7 @@
+{$TICKET_DOMAIN:bot-api.ahuraminer.com} {
+	@ticket path /tickets
+	reverse_proxy @ticket ticket_api:8080
+	@health path /health
+	reverse_proxy @health ticket_api:8080
+	respond 404
+}

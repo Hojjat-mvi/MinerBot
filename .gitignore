@@ -9,6 +9,7 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 dist/
+asset/exchange-tutorial.mp4
 
 data/
 *.sqlite3

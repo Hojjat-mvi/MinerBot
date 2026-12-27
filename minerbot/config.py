@@ -27,6 +27,8 @@ class Settings:
     xt_reward_channel_url: str = field(default="", repr=False)  # Legacy only; never delivered.
     xt_reward_channel_id: int | None = None
     trade_admin_ids: tuple[int, ...] = ()
+    support_group_id: int | None = None
+    ticket_ingress_secret: str = field(default="", repr=False)
 
     @property
     def xt_ready(self) -> bool:
@@ -60,6 +62,12 @@ def load_settings() -> Settings:
     admin_values = [value.strip() for value in os.getenv("TRADE_ADMIN_IDS", "").split(",") if value.strip()]
     if any(not value.isascii() or not value.isdigit() or not 0 < int(value) <= 9223372036854775807 for value in admin_values):
         raise ValueError("TRADE_ADMIN_IDS must contain numeric Telegram user IDs.")
+    raw_support_group = os.getenv("SUPPORT_GROUP_ID", "").strip()
+    if raw_support_group and not re.fullmatch(r"-100[0-9]+", raw_support_group):
+        raise ValueError("SUPPORT_GROUP_ID must be a numeric Telegram supergroup ID in -100... format.")
+    ingress_secret = os.getenv("TICKET_INGRESS_SECRET", "").strip()
+    if ingress_secret and len(ingress_secret) < 32:
+        raise ValueError("TICKET_INGRESS_SECRET must contain at least 32 characters.")
     return Settings(
         token=token,
         data_dir=Path(os.getenv("DATA_DIR", str(BASE_DIR / "data"))).expanduser().resolve(),
@@ -76,4 +84,6 @@ def load_settings() -> Settings:
             channel.strip() for channel in os.getenv("ADDITIONAL_CHANNEL_IDS", "@ahuramine").split(",")
             if channel.strip()
         ),
+        support_group_id=int(raw_support_group) if raw_support_group else None,
+        ticket_ingress_secret=ingress_secret,
     )

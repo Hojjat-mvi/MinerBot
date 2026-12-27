@@ -26,5 +26,62 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  ticket_api:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /app/data
+      TICKET_API_HOST: 0.0.0.0
+      TICKET_API_PORT: 8080
+    command: ["python", "ticket_api.py"]
+    volumes:
+      - ticket_data:/app/data
+    networks:
+      - default
+    expose:
+      - "8080"
+    init: true
+    mem_limit: 128m
+    cpus: 0.25
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    profiles: ["https"]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      TICKET_DOMAIN: ${TICKET_DOMAIN:-bot-api.ahuraminer.com}
+    ports:
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - ticket_api
+    init: true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   bot_data:
+  ticket_data:
+  caddy_data:
+  caddy_config:
