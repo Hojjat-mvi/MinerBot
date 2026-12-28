@@ -6,17 +6,14 @@ import time
 from datetime import datetime, timezone
 
 from telegram import Update
-from telegram.constants import ChatMemberStatus
 from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
+from .contacts import RewardConflict
+from .telegram_ui import is_channel_member
 from .xt import XTUnavailable
 
 logger = logging.getLogger(__name__)
-
-
-class RewardConflict(Exception):
-    """A UID or Telegram account is already bound or the request is stale."""
 
 
 def invite_digest(link: str) -> str:
@@ -75,12 +72,9 @@ async def reward_join_request(update: Update, context: ContextTypes.DEFAULT_TYPE
         await context.bot.decline_chat_join_request(request.chat.id, user_id)
         return
     try:
-        accepted = {ChatMemberStatus.MEMBER, ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.OWNER}
-        for channel, _ in settings.required_channels:
-            member = await context.bot.get_chat_member(channel, user_id)
-            if member.status not in accepted:
-                await context.bot.decline_chat_join_request(request.chat.id, user_id)
-                return
+        if not await is_channel_member(context.bot, user_id, settings):
+            await context.bot.decline_chat_join_request(request.chat.id, user_id)
+            return
         result = await context.bot_data["xt_verifier"].verify(record["xt_uid"])
         if not result.eligible:
             await context.bot.decline_chat_join_request(request.chat.id, user_id)

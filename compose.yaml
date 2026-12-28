@@ -27,6 +27,7 @@ services:
         max-file: "3"
 
   ticket_api:
+    profiles: ["https"]
     build: .
     restart: unless-stopped
     env_file:

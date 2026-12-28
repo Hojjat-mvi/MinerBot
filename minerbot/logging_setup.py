@@ -11,7 +11,13 @@ class SecretFilter(logging.Filter):
     def __init__(self, settings: Settings):
         super().__init__()
         self._secrets = sorted(
-            {value for value in (settings.token, settings.xt_api_key, settings.xt_api_secret, settings.xt_reward_channel_url) if value},
+            {value for value in (
+                settings.token,
+                settings.xt_api_key,
+                settings.xt_api_secret,
+                settings.xt_reward_channel_url,
+                settings.ticket_ingress_secret,
+            ) if value},
             key=len, reverse=True,
         )
 

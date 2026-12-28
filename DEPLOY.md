@@ -47,6 +47,14 @@ The bot must be an administrator in both required public channels. If XT has an
 IP allowlist, authorize the VPS public outbound IP. Enable server time sync for
 signed API requests. `.env` is local to each machine and never committed.
 
+Run `docker compose up -d bot` for polling alone. Use the `https` profile to
+start the ticket receiver and Caddy. Ticket requests must use their canonical
+lowercase UUID, JSON string fields, and a body of at most 8,192 bytes. The
+formatted ticket must fit into one Telegram message. The receiver records
+successful ticket IDs in the `ticket_data` volume so a retry can reuse the same
+ID. If Telegram accepts a message but confirmation or the SQLite write fails,
+a retry can still deliver a duplicate.
+
 Build before stopping the PC instance:
 
 ```bash

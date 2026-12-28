@@ -4,6 +4,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -60,6 +61,25 @@ class ContactStoreTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 store.save_uid(42, "123456", status="submitted")
             self.assertFalse(store.has_contact(42))
+
+    def test_reads_during_a_separate_write_transaction_after_initialization(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "contacts.sqlite3"
+            store = ContactStore(path)
+            store.save(42, "+15551234567")
+            with closing(sqlite3.connect(path)) as writer, writer:
+                writer.execute("BEGIN IMMEDIATE")
+                self.assertTrue(store.has_contact(42))
+
+    def test_missing_initialized_database_is_not_silently_recreated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "contacts.sqlite3"
+            store = ContactStore(path)
+            store.save(42, "+15551234567")
+            path.unlink()
+            with self.assertRaises(sqlite3.OperationalError):
+                store.has_contact(42)
+            self.assertFalse(path.exists())
 
     def test_invalid_phone_is_not_saved(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -126,9 +146,19 @@ class PhoneFlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_typed_phone_does_not_register(self):
         await self.text(TRADE_LABEL)
+        deadline = self.context.user_data["phone_requested_until"]
         await self.text("+15551234567")
         self.assertFalse(self.store.has_contact(42))
+        self.assertEqual(self.context.user_data["phone_requested_until"], deadline)
         self.assertTrue(self.bot.send_message.call_args.kwargs["reply_markup"].keyboard[0][0].request_contact)
+
+    async def test_expired_phone_request_is_cleared_even_if_user_types_a_number(self):
+        await self.text(TRADE_LABEL)
+        self.context.user_data["phone_requested_until"] = time.monotonic() - 1
+        await self.text("+15551234567")
+        self.assertNotIn("phone_requested_until", self.context.user_data)
+        await handle_contact(self.update(), self.context)
+        self.assertFalse(self.store.has_contact(42))
 
     async def test_home_cancels_registration(self):
         await self.text(TRADE_LABEL)

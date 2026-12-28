@@ -4,21 +4,55 @@ import logging
 
 from telegram import Update
 from telegram.error import TelegramError
-from telegram.ext import Application, CallbackQueryHandler, ChatJoinRequestHandler, CommandHandler, MessageHandler, TypeHandler, filters
+from telegram.ext import (
+    Application,
+    CallbackQueryHandler,
+    ChatJoinRequestHandler,
+    CommandHandler,
+    MessageHandler,
+    TypeHandler,
+    filters,
+)
 
-from .config import Settings, load_settings
-from .xt import XTVerifier
 from .broadcasts import (
-    remember_user, stop_broadcasts, subscribe, broadcast_command,
-    broadcast_callback, broadcast_status, shutdown_broadcasts, cancel_broadcast_command,
+    broadcast_callback,
+    broadcast_command,
+    broadcast_status,
+    cancel_broadcast_command,
+    remember_user,
+    shutdown_broadcasts,
+    stop_broadcasts,
+    subscribe,
 )
 from .channel_setup import channel_id_command, discover_channel_id
-from .commands import configure_command_menu, trade_command, nodes_command, support_command, help_command, unknown_command
-from .member_services import account_command, performance_command
-from .rewards import reward_join_request
+from .commands import configure_command_menu, help_command, nodes_command, support_command, trade_command, unknown_command
+from .config import Settings, load_settings
 from .contacts import ContactStore
+from .handlers import callback_handler, handle_messages
 from .logging_setup import configure_logging
-from .handlers import callback_handler, handle_error, handle_messages, handle_contact, delete_phone, menu, start
+from .member_services import account_command, performance_command
+from .navigation import handle_error, menu, start
+from .rewards import reward_join_request
+from .trade import delete_phone, handle_contact
+from .xt import XTVerifier
+
+PRIVATE_COMMANDS = {
+    "start": start,
+    "menu": menu,
+    "trade": trade_command,
+    "nodes": nodes_command,
+    "support": support_command,
+    "account": account_command,
+    "performance": performance_command,
+    "help": help_command,
+    "deletephone": delete_phone,
+    "stop": stop_broadcasts,
+    "subscribe": subscribe,
+    "channelid": channel_id_command,
+    "broadcast": broadcast_command,
+    "broadcaststatus": broadcast_status,
+    "cancelbroadcast": cancel_broadcast_command,
+}
 
 
 async def initialize_runtime(application: Application) -> None:
@@ -27,33 +61,33 @@ async def initialize_runtime(application: Application) -> None:
 
 
 def build_application(settings: Settings) -> Application:
-    application = Application.builder().token(settings.token).post_init(initialize_runtime).post_stop(shutdown_broadcasts).build()
-    application.bot_data["contacts"] = ContactStore(settings.data_dir / "contacts.sqlite3")
-    application.bot_data["settings"] = settings
-    application.bot_data["xt_verifier"] = XTVerifier(settings)
+    application = (
+        Application.builder()
+        .token(settings.token)
+        .post_init(initialize_runtime)
+        .post_stop(shutdown_broadcasts)
+        .build()
+    )
+    application.bot_data.update(
+        contacts=ContactStore(settings.data_dir / "contacts.sqlite3"),
+        settings=settings,
+        xt_verifier=XTVerifier(settings),
+    )
+    # Record private users in an earlier group so normal routing still handles the update.
     application.add_handler(TypeHandler(Update, remember_user), group=-1)
-    for name, handler in (("account", account_command), ("performance", performance_command)):
-        application.add_handler(CommandHandler(name, handler, filters=filters.ChatType.PRIVATE))
-    application.add_handler(CommandHandler("stop", stop_broadcasts, filters=filters.ChatType.PRIVATE))
-    application.add_handler(CommandHandler("subscribe", subscribe, filters=filters.ChatType.PRIVATE))
-    application.add_handler(CommandHandler("broadcast", broadcast_command, filters=filters.ChatType.PRIVATE))
-    application.add_handler(CommandHandler("broadcaststatus", broadcast_status, filters=filters.ChatType.PRIVATE))
-    application.add_handler(CommandHandler("cancelbroadcast", cancel_broadcast_command, filters=filters.ChatType.PRIVATE))
-    application.add_handler(CallbackQueryHandler(broadcast_callback, pattern=r"^broadcast:"))
-    application.add_handler(CommandHandler("start", start, filters=filters.ChatType.PRIVATE))
-    application.add_handler(CommandHandler("menu", menu, filters=filters.ChatType.PRIVATE))
-    application.add_handler(CommandHandler("trade", trade_command, filters=filters.ChatType.PRIVATE))
-    application.add_handler(CommandHandler("nodes", nodes_command, filters=filters.ChatType.PRIVATE))
-    application.add_handler(CommandHandler("support", support_command, filters=filters.ChatType.PRIVATE))
-    application.add_handler(CommandHandler("help", help_command, filters=filters.ChatType.PRIVATE))
-    application.add_handler(CommandHandler("deletephone", delete_phone, filters=filters.ChatType.PRIVATE))
-    application.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.CONTACT, handle_contact))
-    application.add_handler(CommandHandler("channelid", channel_id_command, filters=filters.ChatType.PRIVATE))
-    application.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST & filters.TEXT, discover_channel_id))
-    application.add_handler(ChatJoinRequestHandler(reward_join_request))
-    application.add_handler(CallbackQueryHandler(callback_handler))
-    application.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, handle_messages))
-    application.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.COMMAND, unknown_command))
+
+    private = filters.ChatType.PRIVATE
+    # Telegram uses the first matching handler in this group. Keep the fallbacks last.
+    application.add_handlers([
+        *(CommandHandler(name, handler, filters=private) for name, handler in PRIVATE_COMMANDS.items()),
+        ChatJoinRequestHandler(reward_join_request),
+        CallbackQueryHandler(broadcast_callback, pattern=r"^broadcast:"),
+        CallbackQueryHandler(callback_handler),
+        MessageHandler(private & filters.CONTACT, handle_contact),
+        MessageHandler(filters.UpdateType.CHANNEL_POST & filters.TEXT, discover_channel_id),
+        MessageHandler(private & filters.TEXT & ~filters.COMMAND, handle_messages),
+        MessageHandler(private & filters.COMMAND, unknown_command),
+    ])
     application.add_error_handler(handle_error)
     return application
 
@@ -65,7 +99,9 @@ def main() -> None:
         raise SystemExit(str(error)) from None
     configure_logging(settings)
     try:
-        build_application(settings).run_polling(allowed_updates=["message", "callback_query", "chat_join_request", "channel_post"])
+        build_application(settings).run_polling(allowed_updates=[
+            Update.MESSAGE, Update.CALLBACK_QUERY, Update.CHAT_JOIN_REQUEST, Update.CHANNEL_POST,
+        ])
     except TelegramError as error:
         logging.getLogger(__name__).error("Telegram startup stopped (%s)", type(error).__name__)
         raise SystemExit("Check Telegram credentials, network access, and that only one instance is polling.") from None

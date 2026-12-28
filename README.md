@@ -24,47 +24,32 @@ with Ctrl+C and restart after code changes. Only one polling instance may use th
 token. Add the bot as a channel administrator for reliable membership checks.
 Polling requires outbound access to Telegram, with no exposed ports or public IP.
 
-The old `wvenv` is a Windows environment; use the new `.venv` on this computer.
+## Project layout
 
-## Code map
-
-- `bot.py`: executable entry point.
-- `minerbot/application.py`: application construction and handler registration.
-- `minerbot/config.py`: environment settings and absolute asset paths.
-- `minerbot/content.py`: catalog snapshot, FAQ, commercial figures, and media references.
-- `minerbot/catalog.py`: shared USDT price, income, and comparison rendering.
-- `minerbot/keyboards.py`: menu and inline keyboard builders.
-- `minerbot/handlers.py`: async menu, catalog, and trade eligibility conversations.
-- `minerbot/xt.py`: signed read-only XT affiliate API verification.
-- `requirements.txt`: direct runtime dependencies.
-- `requirements.lock`: exact versions of the installed runtime dependency tree.
+| Path | Responsibility |
+| --- | --- |
+| `bot.py`, `ticket_api.py` | Telegram polling and website ticket service entry points |
+| `minerbot/application.py`, `config.py` | Bot setup, handler registration, and environment settings |
+| `minerbot/handlers.py`, `commands.py`, `navigation.py` | Routing for buttons and commands, plus home and help screens |
+| `minerbot/catalog_views.py`, `catalog.py`, `content.py` | Product cards, financial details, and Persian catalog content |
+| `minerbot/trade.py`, `member_services.py` | Trade menus, phone registration, reports, and account details |
+| `minerbot/eligibility.py`, `xt.py`, `rewards.py` | XT UID conversation, affiliate API checks, and VIP invitations |
+| `minerbot/broadcasts.py`, `channel_setup.py` | Admin broadcasts and private channel setup |
+| `minerbot/keyboards.py`, `presentation.py`, `telegram_ui.py` | Keyboards, Persian HTML rendering, and shared Telegram helpers |
+| `minerbot/database.py`, `contacts.py` | SQLite schema, migrations, and persistent bot records |
+| `asset/`, `tests/` | Local photos and videos, and offline regression tests |
+| `requirements.txt`, `requirements.lock` | Direct runtime dependencies and the pinned dependency tree |
 
 ## Offline tests
 
 ```bash
-python -m unittest discover -s tests -v
+python -m unittest -v
 python -m pip check
 ```
 
-Tests use mocked Telegram calls and do not contact users or start polling.
+Tests use mocked Telegram calls and local SQLite databases. They include
+ticket request validation and duplicate delivery checks.
 Live Telegram connectivity and channel permissions need a manual check.
-
-## Scope of this refactor
-
-The first pass cleans Git tracking, updates dependencies, and separates code by
-responsibility. Legacy callback identifiers remain supported on older bot messages.
-The async migration also acknowledges callbacks, uses the correct owner status,
-closes local media files, and registers a shared error handler.
-
-Membership is checked for menu, message, and callback access.
-Further work: add inquiry capture,
-verify product specifications and commercial figures with the seller. Sending order
-details still receive menu guidance; inquiries are not yet
-saved or forwarded.
-
-`.env` and virtual environments are ignored and removed from the Git index, but
-remain on disk. This does not remove files from existing Git history. If a real
-token was committed previously, revoke it through BotFather and set a new token.
 
 ## Telegram interface
 
@@ -74,6 +59,8 @@ the bot cannot apply CSS or custom glass materials. Older clients may ignore
 button colors. Product cards include short Persian specifications, price, monthly
 income estimate, and navigation. Existing models use local photos; the 10-channel
 model currently uses a text card because no local photo has been downloaded.
+If a configured photo file is unavailable, the bot shows the text card and the same detail buttons.
+Buttons on older messages continue to work.
 
 Persian messages use HTML headings and Unicode direction marks. Latin terms
 and phone numbers are isolated to preserve reading order. Check the visual
@@ -263,7 +250,7 @@ manage the SQLite database directly; do not publish it or commit it to Git.
 
 Trade-room menu order: دریافت اشتراک → برآیند معاملات → آموزش کار با صرافی XT.
 The subscription submenu contains عضویت رایگان کانال VIP and اشتراک با پرداخت هزینه.
-The results screen is a placeholder until reports are provided.
+The results screen lets users choose between the available trade reports.
 
 A valid submitted XT UID is saved on the registered contact row before its API
 check, together with the latest result (`submitted`, `unavailable`, `not_referred`,
@@ -336,4 +323,4 @@ retention policies. This code has not been live-tested or deployed yet.
 ### Member services
 
 - `/account`: private Telegram ID, masked registered phone, saved XT UID and cached eligibility result/time. This does not assert current VIP membership or payment status.
-- `/performance` and the trade performance button show the original, manually maintained 45-day report from `minerbot/content.py`, with its period in bold.
+- `/performance` and the trade performance button open the report picker. The September and October option shows the manually maintained 45-day report from `minerbot/content.py`.

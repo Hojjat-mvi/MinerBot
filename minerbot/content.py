@@ -179,7 +179,6 @@ SALES_CONTACTS = (
     ("AhuraSalesManager", "09150370070"),
 )
 
-TRADE_SUPPORT_USERNAME = "Ahurasupport_trading"
 TRADE_SUPPORT_TEXT = "💬 پشتیبانی اتاق ترید\n\n@Ahurasupport_trading"
 
 VIP_SUBSCRIPTION_TEXT = """💳 اشتراک کانال VIP

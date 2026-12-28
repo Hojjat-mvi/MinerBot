@@ -3,7 +3,7 @@
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 
 from .config import Settings
-from .content import PRODUCTS, SUPPORT_CONTACTS, SALES_CONTACTS, TRADE_SUPPORT_USERNAME
+from .content import PRODUCTS, SALES_CONTACTS, SUPPORT_CONTACTS
 from .catalog import Product
 
 TRAINING_LABEL = "🎓 آموزش کار با صرافی XT"
@@ -18,6 +18,7 @@ DECEMBER_REPORT_LABEL = "برآیند ۳ روز از ماه جاری (دسامب
 
 LIGHTNING_LABEL = "⚡ دستگاه‌های لایتنینگ"
 TRADE_LABEL = "📈 اتاق ترید اهورا ماین"
+ACCOUNT_LABEL = "👤 حساب من"
 
 PRODUCT_IDS = {product["order_callback"].removeprefix("order_delivery"): label for label, product in PRODUCTS.items()}
 
@@ -37,17 +38,6 @@ def channel_keyboard(settings: Settings) -> InlineKeyboardMarkup:
     ]
     rows.append([button("✅ عضو شدم؛ بررسی کن", "check_channel", "success")])
     return InlineKeyboardMarkup(rows)
-
-
-def lightning_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
-        *[
-            [button(PRODUCT_IDS[product_id], f"product:{product_id}", "primary") for product_id in row]
-            for row in LIGHTNING_MODEL_ROWS
-        ],
-        [button("💵 قیمت و درآمد همهٔ مدل‌ها", "prices", "success")],
-        [button("🤝 درخواست نمایندگی", "agency"), button("💬 ارتباط با ما", "contact")],
-    ])
 
 
 def navigation_keyboard(product_id: str | None = None) -> InlineKeyboardMarkup:
@@ -112,19 +102,16 @@ def trade_menu_keyboard() -> ReplyKeyboardMarkup:
         [KeyboardButton(SUBSCRIPTIONS_LABEL, style="success")],
         [KeyboardButton(RESULTS_LABEL, style="primary")],
         [KeyboardButton(TRAINING_LABEL)],
-        [KeyboardButton("👤 حساب من")],
+        [KeyboardButton(ACCOUNT_LABEL)],
         [KeyboardButton("🏠 منوی اصلی")],
     ], resize_keyboard=True, is_persistent=False, one_time_keyboard=False,
        input_field_placeholder="یک گزینه را انتخاب کنید…")
-
-
-
 
 def main_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [button(LIGHTNING_LABEL, "lightning", "primary")],
         [button(TRADE_LABEL, "trade", "success")],
-        [button("👤 حساب من", "member:account")],
+        [button(ACCOUNT_LABEL, "member:account")],
     ])
 
 
@@ -136,7 +123,7 @@ def persistent_menu_keyboard() -> ReplyKeyboardMarkup:
        input_field_placeholder="بخش موردنظر را انتخاب کنید…")
 
 
-def trade_keyboard(referral_url: str = "") -> ReplyKeyboardMarkup:
+def trade_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup([
         [KeyboardButton("🔗 ثبت‌نام با کد اهوراماین", style="primary")],
         [KeyboardButton("🔎 بررسی شرایط حساب XT", style="success")],
@@ -145,11 +132,6 @@ def trade_keyboard(referral_url: str = "") -> ReplyKeyboardMarkup:
         [KeyboardButton("💬 پشتیبانی")],
         [KeyboardButton("🏠 منوی اصلی")],
     ], resize_keyboard=True, is_persistent=False, one_time_keyboard=False)
-
-
-def reward_keyboard(invite_url: str) -> ReplyKeyboardMarkup:
-    # The fresh personal invite is in the confirmation message, never cached.
-    return trade_section_keyboard()
 
 
 def trade_section_keyboard() -> ReplyKeyboardMarkup:

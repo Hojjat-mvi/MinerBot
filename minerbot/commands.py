@@ -7,10 +7,10 @@ from telegram.error import TelegramError
 from telegram.ext import Application, ContextTypes
 
 from .content import MENU_TEXTS, TRADE_SUPPORT_TEXT
-from .handlers import (
-    LIGHTNING_TEXT, require_membership, send_text, show_trade_room,
-)
-from .keyboards import contact_keyboard, lightning_menu_keyboard, main_keyboard, trade_section_keyboard
+from .keyboards import ACCOUNT_LABEL, contact_keyboard, main_keyboard, trade_section_keyboard
+from .navigation import show_lightning
+from .telegram_ui import cancel_input, require_membership, send_text
+from .trade import show_trade_room
 
 logger = logging.getLogger(__name__)
 
@@ -19,18 +19,13 @@ USER_COMMANDS = (
     BotCommand("trade", "📈 اتاق ترید و دریافت اشتراک"),
     BotCommand("nodes", "⚡ دستگاه‌های لایتنینگ"),
     BotCommand("support", "💬 پشتیبانی"),
-    BotCommand("account", "👤 حساب من"),
+    BotCommand("account", ACCOUNT_LABEL),
     BotCommand("performance", "📊 برآیند معاملات"),
     BotCommand("help", "❓ راهنمای استفاده"),
     BotCommand("stop", "🔕 لغو اطلاعیه‌های همگانی"),
     BotCommand("subscribe", "🔔 دریافت دوبارهٔ اطلاعیه‌ها"),
     BotCommand("deletephone", "🗑 حذف شماره و UID پرونده"),
 )
-
-
-def cancel_input(context: ContextTypes.DEFAULT_TYPE) -> None:
-    context.user_data.pop("trade_awaiting_uid", None)
-    context.user_data.pop("phone_requested_until", None)
 
 
 async def configure_command_menu(application: Application) -> None:
@@ -55,8 +50,7 @@ async def trade_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 async def nodes_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     cancel_input(context)
     if update.effective_user and await require_membership(context, update.effective_user.id):
-        context.user_data["active_section"] = "lightning"
-        await send_text(context, update.effective_user.id, LIGHTNING_TEXT, lightning_menu_keyboard())
+        await show_lightning(context, update.effective_user.id)
 
 
 async def support_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

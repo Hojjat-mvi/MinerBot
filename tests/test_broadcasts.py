@@ -1,5 +1,6 @@
 """Offline broadcast authorization, delivery, opt-out, and restart coverage."""
 
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,9 +9,10 @@ from unittest.mock import AsyncMock, patch
 
 from telegram.error import Forbidden, NetworkError
 
-from minerbot.broadcasts import broadcast_command, send_broadcast, stop_broadcasts
+from minerbot.broadcasts import broadcast_command, remember_user, send_broadcast, shutdown_broadcasts, stop_broadcasts
 from minerbot.contacts import ContactStore
 from minerbot.config import Settings
+from minerbot.navigation import start
 
 
 class BroadcastStoreTests(unittest.TestCase):
@@ -77,6 +79,38 @@ class BroadcastFlowTests(unittest.IsolatedAsyncioTestCase):
         job = self.store.broadcast_info(self.store.latest_broadcast(1), 1)
         self.assertEqual(job["state"], "draft")
         self.assertEqual(self.store.delivery_counts(job["id"]), {})
+
+    async def test_blank_reply_does_not_create_a_draft(self):
+        update = self.update(text="/broadcast")
+        update.effective_message.reply_to_message = SimpleNamespace(text=" \n ")
+        await broadcast_command(update, self.context)
+        self.assertIsNone(self.store.latest_broadcast(1))
+
+    async def test_only_start_command_reenables_an_existing_subscription(self):
+        self.store.subscribe_user(42, False)
+        update = self.update(user=42, text="/start@another_bot")
+        update.effective_user.is_bot = False
+        update.effective_chat = SimpleNamespace(id=42, type="private")
+        await remember_user(update, self.context)
+        self.assertFalse(self.store.is_subscribed(42))
+        update.effective_message.text = "/start"
+        self.context.user_data = {}
+        await start(update, self.context)
+        self.assertTrue(self.store.is_subscribed(42))
+
+    async def test_shutdown_marks_a_broadcast_cancelled_before_the_worker_starts(self):
+        self.store.draft_broadcast("job", 1, "Hello", 100)
+        self.store.confirm_broadcast("job", 1, 101)
+        info = self.store.broadcast_info("job", 1)
+        self.context.bot_data.update(
+            broadcast_active_id="job",
+            broadcast_task=asyncio.create_task(send_broadcast(self.context, info)),
+        )
+        await shutdown_broadcasts(self.context)
+        job = self.store.broadcast_info("job", 1)
+        self.assertEqual(job["state"], "interrupted")
+        self.assertEqual(job["body"], "")
+        self.bot.send_message.assert_not_awaited()
 
     async def test_stop_preserves_contact_and_disables_broadcasts(self):
         self.store.save(42, "+15551234567")

@@ -44,7 +44,7 @@ class HandlerTests(unittest.IsolatedAsyncioTestCase):
             get_chat_member=AsyncMock(),
         )
         self.bot.get_chat_member.return_value = SimpleNamespace(status=ChatMemberStatus.MEMBER)
-        self.context = SimpleNamespace(bot=self.bot, user_data={}, bot_data={"contacts": SimpleNamespace(has_contact=Mock(return_value=True), save_uid=Mock(), binding_conflicts=Mock(return_value=False), binding_matches=Mock(return_value=True), take_xt_slot=Mock(return_value=True), request_ownership=Mock(), claim_binding=Mock(), save_admission=Mock()), "settings": Settings(token="123:fake-token")})
+        self.context = SimpleNamespace(bot=self.bot, user_data={}, bot_data={"contacts": SimpleNamespace(subscribe_user=Mock(), has_contact=Mock(return_value=True), save_uid=Mock(), binding_conflicts=Mock(return_value=False), binding_matches=Mock(return_value=True), take_xt_slot=Mock(return_value=True), request_ownership=Mock(), claim_binding=Mock(), save_admission=Mock()), "settings": Settings(token="123:fake-token")})
         self.user = SimpleNamespace(id=42)
 
     def callback_update(self, data):
@@ -100,6 +100,22 @@ class HandlerTests(unittest.IsolatedAsyncioTestCase):
             video = self.bot.send_video.call_args.kwargs["video"]
             if not isinstance(video, str):
                 self.assertTrue(video.closed)
+
+    async def test_missing_product_photo_keeps_details_available(self):
+        label, product = next((label, product) for label, product in PRODUCTS.items() if product["image"])
+        message = SimpleNamespace(text=label)
+        with patch("minerbot.catalog_views.ASSET_DIR", ASSET_DIR / "missing"):
+            await handle_messages(SimpleNamespace(effective_user=self.user, effective_message=message), self.context)
+        self.bot.send_photo.assert_not_awaited()
+        sent = self.bot.send_message.await_args.kwargs
+        self.assertEqual(sent["text"], rtl_html(product_card(product)))
+        self.assertEqual(sent["reply_markup"], product_keyboard(product))
+
+    async def test_membership_confirmation_restores_home_state(self):
+        self.context.user_data.update(active_section="trade", phone_requested_until=123, trade_awaiting_uid=456)
+        await callback_handler(self.callback_update("check_channel"), self.context)
+        self.assertEqual(self.context.user_data, {"active_section": "home"})
+        self.assertEqual(self.bot.send_message.await_args.kwargs["text"], rtl_html(HOME_TEXT))
 
     async def test_contact_agency_and_unknown_message(self):
         for text in [*MENU_TEXTS, "unknown"]:

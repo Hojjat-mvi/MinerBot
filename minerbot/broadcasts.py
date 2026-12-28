@@ -7,9 +7,14 @@ import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import Forbidden, NetworkError, RetryAfter, TelegramError
-from telegram.ext import ContextTypes
+from telegram.ext import Application, ContextTypes
+
+from .presentation import utf16_length
 
 logger = logging.getLogger(__name__)
+
+MAX_BROADCAST_UNITS = 4000
+OPT_OUT_FOOTER = "\n\n🔕 لغو اطلاعیه‌ها: /stop"
 
 
 def is_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
@@ -20,11 +25,7 @@ async def remember_user(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     user, chat = update.effective_user, update.effective_chat
     if user is None or chat is None or chat.type != "private" or user.is_bot or chat.id != user.id:
         return
-    store = context.bot_data["contacts"]
-    store.remember_user(user.id)
-    text = (update.effective_message.text or "") if update.effective_message else ""
-    if text.split(maxsplit=1) and text.split(maxsplit=1)[0].split("@")[0] == "/start":
-        store.subscribe_user(user.id, True)
+    context.bot_data["contacts"].remember_user(user.id)
 
 
 async def stop_broadcasts(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -46,11 +47,12 @@ async def broadcast_command(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     if message is None:
         return
     parts = (message.text or "").split(maxsplit=1)
-    body = parts[1] if len(parts) == 2 else (message.reply_to_message.text if message.reply_to_message else "")
-    if not body or len(body.encode("utf-16-le")) // 2 > 4000:
+    reply_text = message.reply_to_message.text if message.reply_to_message else None
+    body = (parts[1] if len(parts) == 2 else reply_text or "").strip()
+    if not body or utf16_length(body) > MAX_BROADCAST_UNITS:
         await context.bot.send_message(update.effective_user.id, "یک متن حداکثر ۴۰۰۰ کاراکتری با دستور /broadcast ارسال کنید، یا روی پیام متنی ریپلای کنید و /broadcast بفرستید.")
         return
-    body = body.strip() + "\n\n🔕 لغو اطلاعیه‌ها: /stop"
+    body += OPT_OUT_FOOTER
     store = context.bot_data["contacts"]
     draft_id = secrets.token_hex(12)
     store.draft_broadcast(draft_id, update.effective_user.id, body, time.time())
@@ -91,7 +93,7 @@ async def broadcast_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     await context.bot.send_message(admin_id, "📣 ارسال آغاز شد. وضعیت: /broadcaststatus")
 
 
-async def send_broadcast(application, info: dict) -> None:
+async def send_broadcast(application: Application, info: dict) -> None:
     store = application.bot_data["contacts"]
     completed = False
     try:
@@ -100,11 +102,8 @@ async def send_broadcast(application, info: dict) -> None:
             if user_id is None:
                 completed = True
                 break
-            if not store.is_subscribed(user_id):
-                store.record_delivery(info["id"], user_id, "skipped")
-                continue
             outcome = "failed"
-            for attempt in range(3):
+            for _ in range(3):
                 try:
                     if not store.is_subscribed(user_id):
                         outcome = "skipped"
@@ -124,7 +123,8 @@ async def send_broadcast(application, info: dict) -> None:
                 except TelegramError:
                     break
             store.record_delivery(info["id"], user_id, outcome)
-            await asyncio.sleep(0.1)
+            if outcome != "skipped":
+                await asyncio.sleep(0.1)
     except asyncio.CancelledError:
         raise
     except Exception as error:
@@ -154,7 +154,7 @@ async def broadcast_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         f"وضعیت: {info['state']}\nموفق: {counts.get('sent', 0)}\nناموفق: {counts.get('failed', 0)}\nنامشخص: {counts.get('uncertain', 0)}\nدر انتظار: {counts.get('pending', 0)}")
 
 
-async def shutdown_broadcasts(application) -> None:
+async def shutdown_broadcasts(application: Application) -> None:
     task = application.bot_data.get("broadcast_task")
     if task and not task.done():
         task.cancel()
@@ -162,6 +162,10 @@ async def shutdown_broadcasts(application) -> None:
             await task
         except asyncio.CancelledError:
             pass
+        # A task cancelled before its first turn never executes its finally block.
+        draft_id = application.bot_data.get("broadcast_active_id")
+        if draft_id:
+            application.bot_data["contacts"].finish_broadcast(draft_id, "interrupted")
 
 
 async def cancel_broadcast_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -182,7 +186,7 @@ async def cancel_broadcast_command(update: Update, context: ContextTypes.DEFAULT
     await context.bot.send_message(update.effective_user.id, "⏹ ارسال متوقف شد. پیام‌هایی که قبلاً ارسال شده‌اند قابل بازگردانی نیستند.")
 
 
-def report_task_failure(task) -> None:
+def report_task_failure(task: asyncio.Task) -> None:
     if not task.cancelled():
         error = task.exception()
         if error is not None:
