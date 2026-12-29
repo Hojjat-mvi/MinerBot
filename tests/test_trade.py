@@ -2,7 +2,7 @@
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import ANY, AsyncMock, Mock, patch
 
 import httpx
 from telegram.constants import ChatMemberStatus
@@ -10,7 +10,7 @@ from telegram.constants import ChatMemberStatus
 from minerbot.config import Settings
 from minerbot.handlers import callback_handler, handle_messages, menu, start
 from minerbot.keyboards import LIGHTNING_LABEL, TRADE_LABEL
-from minerbot.xt import Eligibility, XTUnavailable, XTVerifier, normalize_uid, signed_headers
+from minerbot.xt import FUTURES_WINDOW_MS, Eligibility, XTUnavailable, XTVerifier, normalize_uid, signed_headers
 
 
 class XTTests(unittest.IsolatedAsyncioTestCase):
@@ -21,24 +21,36 @@ class XTTests(unittest.IsolatedAsyncioTestCase):
         self.sleep_patch.start()
         self.addCleanup(self.sleep_patch.stop)
 
-    def verifier(self, invited=True, code="AHURA", records=None, user_id=123456, response_override=None):
+    def verifier(
+        self, invited=True, code="AHURA", balance="100", user_id=123456,
+        registered=1767225600000, futures=True, response_override=None,
+    ):
         def handler(request):
             self.requests.append(request)
             if response_override:
                 return response_override(request)
             self.assertEqual(request.method, "GET")
             self.assertEqual(str(request.url.host), "api.xt.com")
-            self.assertEqual(dict(request.url.params), {"uid": "123456"})
+            self.assertEqual(request.url.params["uid"], "123456")
+            self.assertEqual(str(request.url.params), "&".join(sorted(str(request.url.params).split("&"))))
             self.assertEqual(request.headers["validate-algorithms"], "HmacSHA256")
             self.assertEqual(len(request.headers["validate-signature"]), 64)
             path = request.url.path
             if path.endswith("/check"):
                 result = invited
             elif path.endswith("/info"):
-                result = {"uid": user_id, "registerInviteCode": code}
+                result = {"uid": user_id, "registerInviteCode": code, "registerTime": registered}
+            elif path.endswith("/balance"):
+                result = {"userId": user_id, "balance": balance, "futuresBalance": "1"}
             else:
-                self.assertEqual(path, "/v4/referal/invite/user/data")
-                result = {"userId": user_id, "depositDetails": records if records is not None else [{"amountU": "100", "currency": "USDT"}]}
+                self.assertEqual(path, "/v4/referal/invite/user/futures-trades")
+                self.assertEqual(request.url.params["limit"], "1")
+                default = {
+                    "uid": "123456", "fillId": "7312998452300000001", "bizType": "futures",
+                    "ts": request.url.params["endTime"],
+                }
+                items = [(default | futures) if isinstance(futures, dict) else default] if futures else []
+                result = {"items": items, "hasNext": False}
             return httpx.Response(200, json={"rc": 0, "mc": "SUCCESS", "result": result})
         return XTVerifier(self.settings, transport=httpx.MockTransport(handler))
 
@@ -65,29 +77,35 @@ class XTTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.settings.xt_ready)
         self.assertFalse(Settings(token="fake", xt_api_key="key", xt_api_secret="secret").xt_ready)
 
-    async def test_exact_threshold_passes(self):
+    async def test_exact_total_balance_threshold_with_futures_trade_passes(self):
         self.assertTrue((await self.verifier().verify("123456")).eligible)
+        self.assertEqual(len(self.requests), 4)
+
+    async def test_total_balance_below_threshold_does_not_round_up(self):
+        result = await self.verifier(balance="99." + "9" * 40).verify("123456")
+        self.assertEqual(result.status, "below_threshold")
         self.assertEqual(len(self.requests), 3)
 
-    async def test_total_of_multiple_deposits_passes(self):
-        result = await self.verifier(records=[{"amountU": "60.01"}, {"amountU": "39.99"}]).verify("123456")
-        self.assertTrue(result.eligible)
+    async def test_no_futures_trade_does_not_qualify(self):
+        result = await self.verifier(futures=False).verify("123456")
+        self.assertEqual(result.status, "no_futures_trade")
+        windows = [req.url.params for req in self.requests if req.url.path.endswith("/futures-trades")]
+        self.assertGreater(len(windows), 1)
+        for previous, following in zip(windows, windows[1:]):
+            self.assertEqual(int(previous["startTime"]) - 1, int(following["endTime"]))
+        self.assertTrue(all(int(window["endTime"]) - int(window["startTime"]) <= FUTURES_WINDOW_MS for window in windows))
 
-    async def test_below_threshold_and_empty_records_do_not_pass(self):
-        for records in [[{"amountU": "99.999999"}], []]:
-            with self.subTest(records=records):
-                result = await self.verifier(records=records).verify("123456")
-                self.assertTrue(result.referred)
-                self.assertFalse(result.eligible)
+    async def test_period_check_rejects_a_trade_outside_the_requested_window(self):
+        result = self.verifier(futures={"ts": "1767225600000"})
+        with self.assertRaises(XTUnavailable):
+            await result.verify("123456", start_ms=1767225600001, end_ms=1767225601000)
 
-    async def test_high_precision_value_below_100_cannot_round_up(self):
-        result = await self.verifier(records=[{"amountU": "99." + "9" * 40}]).verify("123456")
-        self.assertFalse(result.eligible)
-
-    async def test_extreme_exponents_are_rejected(self):
-        for value in ["1e999999", "1e-999999"]:
-            with self.subTest(value=value), self.assertRaises(XTUnavailable):
-                await self.verifier(records=[{"amountU": value}]).verify("123456")
+    async def test_period_check_still_checks_futures_when_balance_is_low(self):
+        result = await self.verifier(balance="20").verify(
+            "123456", start_ms=1767225600001, end_ms=1767225601000,
+        )
+        self.assertFalse(result.sufficient_balance)
+        self.assertTrue(result.traded_futures)
 
     async def test_uninvited_user_never_queries_financial_data(self):
         self.assertFalse((await self.verifier(invited=False).verify("123456")).eligible)
@@ -106,10 +124,19 @@ class XTTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(XTUnavailable):
             await self.verifier(invited="true").verify("123456")
 
-    async def test_invalid_deposit_values_do_not_pass(self):
-        for record in [{}, {"amountU": None}, {"amountU": True}, {"amountU": "NaN"}, {"amountU": "Infinity"}, {"amountU": "-100"}]:
-            with self.subTest(record=record), self.assertRaises(XTUnavailable):
-                await self.verifier(records=[record]).verify("123456")
+    async def test_invalid_balance_values_do_not_pass(self):
+        for balance in [None, True, "", "NaN", "Infinity"]:
+            with self.subTest(balance=balance), self.assertRaises(XTUnavailable):
+                await self.verifier(balance=balance).verify("123456")
+
+    async def test_first_check_requires_a_valid_registration_time(self):
+        with self.assertRaises(XTUnavailable):
+            await self.verifier(registered=None).verify("123456")
+
+    async def test_invalid_futures_data_does_not_pass(self):
+        for fill in [{"uid": "456789"}, {"bizType": "spot"}, {"fillId": None}, {"ts": "invalid"}]:
+            with self.subTest(fill=fill), self.assertRaises(XTUnavailable):
+                await self.verifier(futures=fill).verify("123456")
 
     async def test_http_and_exchange_errors_do_not_pass(self):
         for response in [httpx.Response(429), httpx.Response(500), httpx.Response(200, json={"rc": 1, "result": True}),
@@ -136,9 +163,9 @@ class TradeFlowTests(unittest.IsolatedAsyncioTestCase):
                                    get_chat=AsyncMock(return_value=SimpleNamespace(type="channel", username=None)),
                                    create_chat_invite_link=AsyncMock(return_value=SimpleNamespace(invite_link="https://t.me/+test_bound_invite")),
                                    revoke_chat_invite_link=AsyncMock(), get_chat_member=AsyncMock(return_value=SimpleNamespace(status=ChatMemberStatus.MEMBER)))
-        self.verifier = SimpleNamespace(verify=AsyncMock(return_value=Eligibility(True, True)))
+        self.verifier = SimpleNamespace(verify=AsyncMock(return_value=Eligibility(True, True, True)))
         self.context = SimpleNamespace(bot=self.bot, user_data={},
-                                       bot_data={"contacts": SimpleNamespace(has_contact=Mock(return_value=True), save_uid=Mock(), binding_conflicts=Mock(return_value=False), binding_matches=Mock(return_value=True), take_xt_slot=Mock(return_value=True), request_ownership=Mock(), claim_binding=Mock(), save_admission=Mock()), "settings": self.settings, "xt_verifier": self.verifier})
+                                       bot_data={"contacts": SimpleNamespace(has_contact=Mock(return_value=True), save_uid=Mock(), binding_conflicts=Mock(return_value=False), binding_matches=Mock(return_value=True), joined_vip_uid=Mock(return_value=None), take_xt_slot=Mock(return_value=True), request_ownership=Mock(), claim_binding=Mock(), save_admission=Mock()), "settings": self.settings, "xt_verifier": self.verifier})
         self.user = SimpleNamespace(id=42)
 
     async def callback(self, data):
@@ -165,7 +192,7 @@ class TradeFlowTests(unittest.IsolatedAsyncioTestCase):
     async def test_uid_flow_qualifies_but_does_not_persist_ownership(self):
         await self.callback("trade:check")
         await self.text("۱۲۳۴۵۶")
-        self.verifier.verify.assert_awaited_once_with("123456")
+        self.verifier.verify.assert_awaited_once_with("123456", end_ms=ANY)
         self.assertIn("شرایط حساب تأیید شد", self.bot.send_message.call_args.kwargs["text"])
         self.assertNotIn("trade_awaiting_uid", self.context.user_data)
         self.assertNotIn("123456", repr(self.context.user_data))
@@ -195,7 +222,7 @@ class TradeFlowTests(unittest.IsolatedAsyncioTestCase):
         await self.text("123456")
         self.assertIn("بررسی حساب انجام نشد", self.bot.send_message.call_args.kwargs["text"])
 
-    async def test_deposit_failure_and_referral_failure(self):
+    async def test_balance_and_referral_failures(self):
         for result, expected in [(Eligibility(False), "کد دعوت تأیید نشد"), (Eligibility(True, False), "نرسیده است")]:
             self.context.user_data.clear()
             self.verifier.verify.return_value = result
@@ -324,7 +351,7 @@ class TradeRoomTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("🔎 بررسی شرایط حساب XT", {button.text for row in markup.keyboard for button in row})
         await self.callback("trade:check")
         await self.text("123456")
-        self.verifier.verify.assert_awaited_once_with("123456")
+        self.verifier.verify.assert_awaited_once_with("123456", end_ms=ANY)
 
     async def test_section_buttons_cancel_uid_input(self):
         from minerbot.keyboards import TRAINING_LABEL, MONTHLY_LABEL

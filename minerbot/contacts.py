@@ -2,12 +2,13 @@
 
 import re
 import sqlite3
+import time
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
 
-from .database import initialize_schema
+from .database import WEEK_MS, initialize_schema
 
 
 def normalize_phone(value: str) -> str | None:
@@ -76,12 +77,13 @@ class ContactStore:
         with closing(self._connect()) as connection, connection:
             connection.execute("DELETE FROM contacts WHERE telegram_user_id = ?", (user_id,))
             connection.execute("DELETE FROM ownership_requests WHERE telegram_user_id = ?", (user_id,))
+            connection.execute("UPDATE vip_reviews SET paused = 1 WHERE telegram_user_id = ?", (user_id,))
             connection.execute("UPDATE reward_admissions SET consumed=1 WHERE telegram_user_id=?", (user_id,))
 
     def save_uid(self, user_id: int, uid: str, *, status: str) -> None:
         if not re.fullmatch(r"[1-9][0-9]{0,18}", uid) or int(uid) > 9223372036854775807:
             raise ValueError("Invalid XT UID")
-        if status not in {"submitted", "unavailable", "not_referred", "below_threshold", "eligible"}:
+        if status not in {"submitted", "unavailable", "not_referred", "below_threshold", "no_futures_trade", "eligible"}:
             raise ValueError("Invalid XT check status")
         now = datetime.now(timezone.utc).isoformat()
         with closing(self._connect()) as connection, connection:
@@ -112,7 +114,7 @@ class ContactStore:
             ).fetchone()
             return row is not None
 
-    def claim_binding(self, user_id: int, uid: str) -> None:
+    def claim_binding(self, user_id: int, uid: str, *, checked_ms: int | None = None) -> None:
         """Atomically assign an eligible UID to its first Telegram claimant."""
         with closing(self._connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -132,6 +134,79 @@ class ContactStore:
             connection.execute("INSERT OR IGNORE INTO reward_bindings VALUES (?, ?, 0, ?)",
                                (uid, user_id, datetime.now(timezone.utc).isoformat()))
             connection.execute("DELETE FROM ownership_requests WHERE telegram_user_id=?", (user_id,))
+            now_ms = time.time_ns() // 1_000_000 if checked_ms is None else checked_ms
+            connection.execute(
+                "INSERT OR IGNORE INTO vip_reviews (telegram_user_id, checked_through_ms, next_check_ms) VALUES (?, ?, ?)",
+                (user_id, now_ms, now_ms + WEEK_MS),
+            )
+
+    def due_vip_reviews(self, now_ms: int) -> list[tuple[int, str, int]]:
+        with closing(self._connect()) as connection:
+            return connection.execute(
+                """
+                SELECT review.telegram_user_id, binding.xt_uid, review.checked_through_ms
+                FROM vip_reviews AS review JOIN reward_bindings AS binding USING (telegram_user_id)
+                JOIN contacts AS contact USING (telegram_user_id)
+                WHERE review.paused = 0 AND review.next_check_ms <= ?
+                ORDER BY review.next_check_ms, review.telegram_user_id LIMIT 50
+                """,
+                (now_ms,),
+            ).fetchall()
+
+    def joined_vip_uid(self, user_id: int, channel_id: int) -> str | None:
+        with closing(self._connect()) as connection:
+            row = connection.execute(
+                """
+                SELECT binding.xt_uid FROM vip_joins AS joined
+                JOIN reward_bindings AS binding USING (telegram_user_id)
+                WHERE joined.telegram_user_id = ? AND joined.channel_id = ?
+                """,
+                (user_id, channel_id),
+            ).fetchone()
+            return row[0] if row is not None else None
+
+    def finish_vip_review(
+        self, user_id: int, previous_ms: int, checked_ms: int, reason: str | None,
+    ) -> None:
+        with closing(self._connect()) as connection, connection:
+            connection.execute(
+                """
+                UPDATE vip_reviews SET checked_through_ms = ?, next_check_ms = ?, review_reason = ?, paused = 0
+                WHERE telegram_user_id = ? AND checked_through_ms = ?
+                """,
+                (checked_ms, checked_ms + WEEK_MS, reason, user_id, previous_ms),
+            )
+
+    def defer_vip_review(self, user_id: int, previous_ms: int, retry_ms: int) -> None:
+        with closing(self._connect()) as connection, connection:
+            connection.execute(
+                "UPDATE vip_reviews SET next_check_ms = ? WHERE telegram_user_id = ? AND checked_through_ms = ?",
+                (retry_ms, user_id, previous_ms),
+            )
+
+    def pause_vip_review(self, user_id: int, previous_ms: int) -> None:
+        with closing(self._connect()) as connection, connection:
+            connection.execute(
+                "UPDATE vip_reviews SET paused = 1 WHERE telegram_user_id = ? AND checked_through_ms = ?",
+                (user_id, previous_ms),
+            )
+
+    def record_vip_join(self, user_id: int, channel_id: int) -> None:
+        with closing(self._connect()) as connection, connection:
+            connection.execute(
+                "INSERT OR IGNORE INTO vip_joins (telegram_user_id, channel_id) VALUES (?, ?)",
+                (user_id, channel_id),
+            )
+            connection.execute("UPDATE vip_reviews SET paused = 0 WHERE telegram_user_id = ?", (user_id,))
+
+    def flagged_vip_reviews(self) -> list[tuple[int, str, int]]:
+        with closing(self._connect()) as connection:
+            return connection.execute(
+                """
+                SELECT telegram_user_id, review_reason, checked_through_ms FROM vip_reviews
+                WHERE review_reason IS NOT NULL ORDER BY checked_through_ms DESC, telegram_user_id
+                """,
+            ).fetchall()
 
     def save_admission(self, user_id: int, uid: str, channel_id: int, digest: str, expires: int) -> None:
         with closing(self._connect()) as connection, connection:
@@ -142,9 +217,15 @@ class ContactStore:
                 FROM reward_bindings AS binding
                 JOIN contacts AS contact USING (telegram_user_id)
                 WHERE binding.telegram_user_id = ? AND binding.xt_uid = ?
-                    AND contact.xt_uid = ? AND contact.xt_status = 'eligible'
+                    AND (
+                        (contact.xt_uid = binding.xt_uid AND contact.xt_status = 'eligible')
+                        OR EXISTS (
+                            SELECT 1 FROM vip_joins AS joined
+                            WHERE joined.telegram_user_id = binding.telegram_user_id AND joined.channel_id = ?
+                        )
+                    )
                 """,
-                (user_id, uid, uid),
+                (user_id, uid, channel_id),
             ).fetchone()
             if eligible_binding is None:
                 raise RewardConflict()

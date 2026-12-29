@@ -11,8 +11,11 @@ STATUS_LABELS = {
     "submitted": "ارسال‌شده",
     "unavailable": "بررسی ناموفق",
     "not_referred": "معرف تأیید نشد",
-    "below_threshold": "واریز کمتر از حد لازم",
+    "below_threshold": "موجودی کل کمتر از حد لازم",
+    "no_futures_trade": "بدون معاملهٔ فیوچرز",
     "eligible": "واجد شرایط",
+    "legacy_eligible": "تأیید بر اساس شرایط قبلی؛ نیاز به بررسی دوباره",
+    "legacy_below_threshold": "عدم تأیید بر اساس شرایط قبلی؛ نیاز به بررسی دوباره",
 }
 
 

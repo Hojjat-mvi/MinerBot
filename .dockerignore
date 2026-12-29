@@ -6,6 +6,7 @@ venv
 wvenv
 **/__pycache__
 **/*.pyc
+**/*.md
 .pytest_cache
 .DS_Store
 dist/

@@ -8,13 +8,14 @@ import re
 import time
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from fractions import Fraction
 from urllib.parse import urlencode
 
 import httpx
 
 from .config import Settings
 
+FUTURES_WINDOW_MS = 90 * 24 * 60 * 60 * 1000
+MINIMUM_BALANCE = Decimal("100")
 UID_TRANSLATION = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
 
@@ -32,11 +33,22 @@ class XTUnavailable(Exception):
 @dataclass(frozen=True)
 class Eligibility:
     referred: bool
-    sufficient_deposit: bool = False
+    sufficient_balance: bool = False
+    traded_futures: bool = False
 
     @property
     def eligible(self) -> bool:
-        return self.referred and self.sufficient_deposit
+        return self.status == "eligible"
+
+    @property
+    def status(self) -> str:
+        if not self.referred:
+            return "not_referred"
+        if not self.sufficient_balance:
+            return "below_threshold"
+        if not self.traded_futures:
+            return "no_futures_trade"
+        return "eligible"
 
 
 def signed_headers(app_key: str, secret: str, path: str, query: str, timestamp: int) -> dict[str, str]:
@@ -60,13 +72,13 @@ class XTVerifier:
         self._lock = asyncio.Lock()
         self._last_request = 0.0
 
-    async def _get(self, client: httpx.AsyncClient, path: str, uid: str):
+    async def _get(self, client: httpx.AsyncClient, path: str, uid: str, **params: int):
         # A shared limit across Telegram users, including every step of a check.
         async with self._lock:
             delay = 0.5 - (time.monotonic() - self._last_request)
             if delay > 0:
                 await asyncio.sleep(delay)
-            query = urlencode({"uid": uid})
+            query = urlencode(sorted({"uid": uid, **params}.items()))
             headers = signed_headers(self.settings.xt_api_key, self.settings.xt_api_secret,
                                      path, query, time.time_ns() // 1_000_000)
             self._last_request = time.monotonic()
@@ -80,7 +92,9 @@ class XTVerifier:
                 raise XTUnavailable("XT rejected request or returned invalid data")
             return data["result"]
 
-    async def verify(self, uid: str) -> Eligibility:
+    async def verify(
+        self, uid: str, *, start_ms: int | None = None, end_ms: int | None = None,
+    ) -> Eligibility:
         if not self.settings.xt_ready or normalize_uid(uid) != uid:
             raise XTUnavailable("XT verification is not configured or UID is invalid")
         # Redirects are disabled so signed headers cannot be forwarded to another host.
@@ -98,24 +112,56 @@ class XTVerifier:
                 raise XTUnavailable("Registration referral code unavailable")
             if str(code) != self.settings.xt_referral_code:
                 return Eligibility(referred=False)
-            deposits = await self._get(client, "/v4/referal/invite/user/data", uid)
-            if not isinstance(deposits, dict) or str(deposits.get("userId")) != uid:
-                raise XTUnavailable("Deposit identity mismatch")
-            details = deposits.get("depositDetails")
-            if not isinstance(details, list):
-                raise XTUnavailable("Deposit records unavailable")
-            total = Fraction(0)
-            for record in details:
-                if not isinstance(record, dict) or isinstance(record.get("amountU"), bool):
-                    raise XTUnavailable("Invalid deposit record")
-                try:
-                    amount = Decimal(str(record["amountU"]))
-                except (KeyError, InvalidOperation, ValueError):
-                    raise XTUnavailable("Deposit valuation unavailable") from None
-                if not amount.is_finite() or amount < 0:
-                    raise XTUnavailable("Invalid deposit valuation")
-                # Bound malformed exponent/precision sizes before exact rational conversion.
-                if len(amount.as_tuple().digits) > 100 or abs(amount.as_tuple().exponent) > 100:
-                    raise XTUnavailable("Unsupported deposit precision")
-                total += Fraction(amount)
-            return Eligibility(referred=True, sufficient_deposit=total >= 100)
+            balance_data = await self._get(client, "/v4/referal/invite/user/balance", uid)
+            if not isinstance(balance_data, dict) or str(balance_data.get("userId")) != uid:
+                raise XTUnavailable("Balance identity mismatch")
+            try:
+                balance = Decimal(str(balance_data["balance"]))
+            except (KeyError, InvalidOperation, ValueError):
+                raise XTUnavailable("Total balance unavailable") from None
+            if not balance.is_finite():
+                raise XTUnavailable("Invalid total balance")
+            if balance < MINIMUM_BALANCE and start_ms is None:
+                return Eligibility(referred=True)
+
+            latest = time.time_ns() // 1_000_000 if end_ms is None else end_ms
+            if start_ms is None:
+                registered_at = str(info.get("registerTime", ""))
+                if not re.fullmatch(r"[0-9]{12,13}", registered_at) or int(registered_at) > latest:
+                    raise XTUnavailable("XT registration time unavailable")
+                start_ms = int(registered_at)
+            traded = await self._has_futures_trade(client, uid, start_ms, latest)
+            return Eligibility(referred=True, sufficient_balance=balance >= MINIMUM_BALANCE, traded_futures=traded)
+
+    async def _has_futures_trade(
+        self, client: httpx.AsyncClient, uid: str, start_ms: int, end_ms: int,
+    ) -> bool:
+        # Search newest first, with one result per request. XT caps each interval at 90 days.
+        while end_ms >= start_ms:
+            window_start = max(start_ms, end_ms - FUTURES_WINDOW_MS)
+            result = await self._get(
+                client, "/v4/referal/invite/user/futures-trades", uid,
+                startTime=window_start, endTime=end_ms, limit=1,
+            )
+            if not isinstance(result, dict):
+                raise XTUnavailable("Invalid futures response")
+            items = result.get("items")
+            if not isinstance(items, list):
+                raise XTUnavailable("Futures trades unavailable")
+            if items:
+                fill = items[0]
+                if not isinstance(fill, dict):
+                    raise XTUnavailable("Invalid futures trade")
+                timestamp = str(fill.get("ts", ""))
+                if (
+                    str(fill.get("uid")) != uid or fill.get("bizType") != "futures"
+                    or not re.fullmatch(r"[1-9][0-9]{0,19}", str(fill.get("fillId", "")))
+                    or not re.fullmatch(r"[0-9]{1,13}", timestamp)
+                    or not window_start <= int(timestamp) <= end_ms
+                ):
+                    raise XTUnavailable("Futures trade did not match the query")
+                return True
+            if result.get("hasNext") is not False:
+                raise XTUnavailable("Incomplete futures response")
+            end_ms = window_start - 1
+        return False

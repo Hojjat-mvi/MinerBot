@@ -1,6 +1,9 @@
 """SQLite schema and migrations for the bot's persistent data."""
 
 import sqlite3
+import time
+
+WEEK_MS = 7 * 24 * 60 * 60 * 1000
 
 
 def initialize_schema(connection: sqlite3.Connection) -> None:
@@ -34,6 +37,11 @@ def initialize_schema(connection: sqlite3.Connection) -> None:
             xt_uid TEXT NOT NULL, channel_id INTEGER NOT NULL,
             expires_at INTEGER NOT NULL, consumed INTEGER NOT NULL DEFAULT 0
         )""")
+        connection.execute("""CREATE TABLE IF NOT EXISTS vip_joins (
+            telegram_user_id INTEGER NOT NULL,
+            channel_id INTEGER NOT NULL,
+            PRIMARY KEY (telegram_user_id, channel_id)
+        )""")
         connection.execute("""CREATE TABLE IF NOT EXISTS xt_check_limits (
             telegram_user_id INTEGER PRIMARY KEY, next_check_at REAL NOT NULL
         )""")
@@ -41,6 +49,34 @@ def initialize_schema(connection: sqlite3.Connection) -> None:
             telegram_user_id INTEGER PRIMARY KEY, subscribed INTEGER NOT NULL DEFAULT 1
         )""")
         connection.execute("CREATE TABLE IF NOT EXISTS app_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        connection.execute("""CREATE TABLE IF NOT EXISTS vip_reviews (
+            telegram_user_id INTEGER PRIMARY KEY,
+            checked_through_ms INTEGER NOT NULL,
+            next_check_ms INTEGER NOT NULL,
+            review_reason TEXT,
+            paused INTEGER NOT NULL DEFAULT 0
+        )""")
+        review_columns = {row[1] for row in connection.execute("PRAGMA table_info(vip_reviews)")}
+        if "paused" not in review_columns:
+            connection.execute("ALTER TABLE vip_reviews ADD COLUMN paused INTEGER NOT NULL DEFAULT 0")
+        connection.execute("CREATE INDEX IF NOT EXISTS vip_reviews_due ON vip_reviews (next_check_ms)")
+        if connection.execute("SELECT 1 FROM app_metadata WHERE key='vip_reviews_migrated'").fetchone() is None:
+            # Existing bindings start a fresh activity window when weekly checks are introduced.
+            now_ms = time.time_ns() // 1_000_000
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO vip_reviews (telegram_user_id, checked_through_ms, next_check_ms)
+                SELECT telegram_user_id, ?, ? FROM reward_bindings JOIN contacts USING (telegram_user_id)
+                WHERE reward_bindings.xt_uid = contacts.xt_uid
+                """,
+                (now_ms, now_ms + WEEK_MS),
+            )
+            # A cached decision under the old deposit rule is not a balance or futures decision.
+            connection.execute(
+                "UPDATE contacts SET xt_status = 'legacy_' || xt_status "
+                "WHERE xt_status IN ('eligible', 'below_threshold')"
+            )
+            connection.execute("INSERT INTO app_metadata VALUES ('vip_reviews_migrated', '1')")
         if connection.execute("SELECT 1 FROM app_metadata WHERE key='broadcast_users_migrated'").fetchone() is None:
             connection.execute("INSERT OR IGNORE INTO broadcast_users (telegram_user_id) SELECT telegram_user_id FROM contacts")
             connection.execute("INSERT INTO app_metadata VALUES ('broadcast_users_migrated', '1')")

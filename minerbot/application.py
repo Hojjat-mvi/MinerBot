@@ -34,6 +34,7 @@ from .member_services import account_command, performance_command
 from .navigation import handle_error, menu, start
 from .rewards import reward_join_request
 from .trade import delete_phone, handle_contact
+from .vip_reviews import start_weekly_reviews, stop_weekly_reviews, vip_review_command
 from .xt import XTVerifier
 
 PRIVATE_COMMANDS = {
@@ -52,12 +53,19 @@ PRIVATE_COMMANDS = {
     "broadcast": broadcast_command,
     "broadcaststatus": broadcast_status,
     "cancelbroadcast": cancel_broadcast_command,
+    "vipreview": vip_review_command,
 }
 
 
 async def initialize_runtime(application: Application) -> None:
     application.bot_data["contacts"].interrupt_broadcasts()
     await configure_command_menu(application)
+    start_weekly_reviews(application)
+
+
+async def stop_runtime(application: Application) -> None:
+    await stop_weekly_reviews(application)
+    await shutdown_broadcasts(application)
 
 
 def build_application(settings: Settings) -> Application:
@@ -65,7 +73,7 @@ def build_application(settings: Settings) -> Application:
         Application.builder()
         .token(settings.token)
         .post_init(initialize_runtime)
-        .post_stop(shutdown_broadcasts)
+        .post_stop(stop_runtime)
         .build()
     )
     application.bot_data.update(

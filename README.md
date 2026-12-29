@@ -131,19 +131,17 @@ The user chooses Trade room → Free subscription → Check account → enters t
 2. Calls `GET /v4/referal/invite/single/user/info` and compares
    `registerInviteCode` with the configured exact referral code. This extra
    endpoint is necessary because the first endpoint returns only a boolean.
-3. Calls `GET /v4/referal/invite/user/data` without time filters and sums
-   `depositDetails[].amountU` using exact arithmetic (Decimal parsing and rational summation). Eligibility requires a sum of at
-   least 100 USDT-equivalent, including exactly 100. It does not use account
-   balance or subtract withdrawals. It does not require trading volume.
+3. Checks the account's current total `balance` in USDT. Exactly 100 qualifies
+   for the balance requirement.
+4. Looks for an executed futures trade in XT's available history since the
+   account registered. The initial check uses windows of at most 90 days,
+   starting with the most recent. Spot trades and unfilled orders do not count.
 
-The rule is total deposits returned by XT. The docs show `amountU` but do not
-specify the endpoint's default historical coverage/retention or valuation
-method; confirm complete historical coverage and units with XT before treating
-the result as proof of lifetime deposits. Missing fields, wrong UID, invalid
-amounts, API errors, and timeouts never approve eligibility.
+Missing fields, wrong UIDs, invalid data, API errors, and timeouts never
+approve eligibility.
 
 Checks use a 15-second per-Telegram-user cooldown and shared request pacing.
-Telegram input is handled in private chats only. No exact deposit amounts,
+Telegram input is handled in private chats only. No exact balances,
 financial records, or credentials are sent to Telegram or written to bot logs.
 UID entry expires after 10 minutes and is cancelled by navigation.
 
@@ -151,15 +149,14 @@ The XT API checks the submitted UID; it cannot prove account ownership. VIP
 admission automatically binds each eligible UID to its first successful claimant. No exchange trading or fund-transfer operations
 are implemented.
 
-A read-only live check on 2026-10-29 confirmed affiliate API access, an exact
-referral-code match, and a below-threshold deposit response for a sample referred
-UID. A live above-threshold account has not yet been tested. Tests use synthetic API responses with no live accounts.
-After configuring `.env`, restart locally and test with known referred and
-unreferred UIDs, plus accounts above and below the threshold.
+Before rollout, verify that the configured affiliate key can query both new
+endpoints using a known test UID. The balance and futures rules have offline
+coverage with synthetic XT responses.
 
 API references:
 - https://doc.xtfarsi.site/docs/Referral%20Commission/Referral%20Commission/CheckIfTheUserIsInvited
-- https://doc.xtfarsi.site/docs/Referral%20Commission/Referral%20Commission/GetDepositTradingDataOfUsers
+- https://doc.xt.com/docs/Referral%20Commission/Referral%20Commission/QueryUserBalance
+- https://doc.xt.com/docs/Referral%20Commission/Referral%20Commission/QuerySubUserFuturesTrades
 - https://doc.xt.com/docs/Referral%20Commission/Referral%20Commission/QueryUserInformation
 - https://doc.xt.com/docs/Referral%20Commission/Access%20Description/SignatureGeneration
 
@@ -200,8 +197,8 @@ that ownership dispute. A claimed UID cannot be reassigned through a public comm
 
 The bot immediately creates a 10-minute join-request link, stores only its hash,
 and associates it with the claimant's Telegram ID. No manual review is involved.
-At admission it rechecks phone registration, binding, both public channels, and
-XT referral/deposit conditions. Forwarded, expired, unknown, consumed, or replaced
+At first admission it rechecks phone registration, binding, both public channels, and
+XT referral, total balance, and futures conditions. Forwarded, expired, unknown, consumed, or replaced
 links do not authorize another user. A wrong user's request does not consume
 the intended recipient's link. Missing configuration or API failures never fall
 back to the legacy shared link. Consumed links are revoked where Telegram allows.
@@ -210,12 +207,31 @@ Only links recorded by this flow are auto-approved in the configured channel.
 Other join requests are declined; coordinate manual paid admissions separately.
 Other admins must not distribute automatic-entry links or approve unverified
 users. The bot cannot prevent another channel admin from bypassing these controls.
-The condition remains **total deposits**, not current balance or net deposits.
-Existing memberships are not automatically removed or continuously monitored.
+
+### Weekly VIP reviews
+
+The first successful free-VIP claim starts a seven-day review window.
+Existing UID bindings with a registered phone start their first window on
+migration. Reviews run for tracked users who are still in the configured VIP
+channel. Each review checks the current total balance and looks for a futures
+trade after the previous completed check. An XT or Telegram error retries
+after an hour and preserves the previous result and activity window.
+
+Configured Telegram admins can use `/vipreview` in a private chat to see the
+latest confirmed flags. A later successful week clears the flag. The bot
+does not automatically remove members. Weekly review stores the check time
+and reason without storing balances or trade details.
+
+Once Telegram confirms the bot approved a member into the configured VIP
+channel, the free VIP screen offers a one-tap personal rejoin link. The bot
+uses the original bound UID automatically. Phone registration and public
+channel membership still apply. Rejoins skip XT checks even if a weekly
+review is flagged. Weekly monitoring resumes with the previous history
+and due date. Old used links do not establish that Telegram approved a join.
 
 Deleting a phone invalidates pending invitations and ownership requests but
-preserves reward bindings and rate-limit records to prevent UID reuse and reset
-abuse. This retained security record is disclosed in the registration/deletion
+preserves reward bindings, weekly review state, and rate-limit records to
+prevent UID reuse and reset abuse. This retained security record is disclosed in the registration/deletion
 messages. It is included in the same private SQLite volume and its backups.
 
 ## Trade phone registration
@@ -254,7 +270,7 @@ The results screen lets users choose between the available trade reports.
 
 A valid submitted XT UID is saved on the registered contact row before its API
 check, together with the latest result (`submitted`, `unavailable`, `not_referred`,
-`below_threshold`, or `eligible`) and last check-attempt time. A new UID replaces
+`below_threshold`, `no_futures_trade`, or `eligible`) and last check-attempt time. A new UID replaces
 the previous one for that Telegram account. No raw financial records are stored.
 These are self-reported UIDs, not verified account ownership. API errors remain
 unavailable and never approve rewards. The user is informed before UID entry.

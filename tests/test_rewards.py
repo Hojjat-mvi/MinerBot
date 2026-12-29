@@ -12,6 +12,8 @@ from telegram.constants import ChatMemberStatus
 
 from minerbot.config import Settings
 from minerbot.contacts import ContactStore
+from minerbot.database import WEEK_MS
+from minerbot.eligibility import show_trade
 from minerbot.rewards import RewardConflict, invite_digest, issue_reward, reward_join_request
 from minerbot.xt import Eligibility, XTUnavailable
 
@@ -99,10 +101,10 @@ class RewardAdmissionTests(unittest.IsolatedAsyncioTestCase):
             get_chat=AsyncMock(return_value=SimpleNamespace(type="channel", username=None)),
             create_chat_invite_link=AsyncMock(return_value=SimpleNamespace(invite_link=self.link)),
             revoke_chat_invite_link=AsyncMock(),
-            approve_chat_join_request=AsyncMock(), decline_chat_join_request=AsyncMock(),
+            approve_chat_join_request=AsyncMock(return_value=True), decline_chat_join_request=AsyncMock(),
             get_chat_member=AsyncMock(return_value=SimpleNamespace(status=ChatMemberStatus.MEMBER)),
         )
-        self.verifier = SimpleNamespace(verify=AsyncMock(return_value=Eligibility(True, True)))
+        self.verifier = SimpleNamespace(verify=AsyncMock(return_value=Eligibility(True, True, True)))
         self.context = SimpleNamespace(bot=self.bot, args=[], user_data={},
             bot_data={"settings": self.settings, "contacts": self.store, "xt_verifier": self.verifier})
 
@@ -119,6 +121,7 @@ class RewardAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state, "invite")
         self.assertEqual(link, self.link)
         self.assertTrue(self.store.binding_matches(42, "123456"))
+        self.assertIsNone(self.store.joined_vip_uid(42, -100123))
         self.bot.create_chat_invite_link.assert_awaited_once()
         self.verifier.verify.assert_not_awaited()  # Caller already verified eligibility.
 
@@ -161,6 +164,63 @@ class RewardAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.bot.approve_chat_join_request.assert_awaited_once_with(-100123, 42)
         await reward_join_request(self.join(), self.context)
         self.bot.approve_chat_join_request.assert_awaited_once()
+
+    async def test_previous_join_can_rejoin_with_xt_unavailable_and_an_active_flag(self):
+        baseline = 1767225600000
+        self.store.claim_binding(42, "123456", checked_ms=baseline)
+        await issue_reward(self.context, 42, "123456")
+        await reward_join_request(self.join(), self.context)
+        self.assertEqual(self.store.joined_vip_uid(42, -100123), "123456")
+
+        flagged_at = baseline + WEEK_MS
+        self.store.finish_vip_review(42, baseline, flagged_at, "balance_and_activity")
+        self.store.pause_vip_review(42, flagged_at)
+        self.store.save_uid(42, "123456", status="below_threshold")
+        self.verifier.verify.reset_mock()
+        self.verifier.verify.side_effect = XTUnavailable()
+        old_link = self.link
+        self.link = "https://t.me/+new_rejoin_invite"
+        self.bot.create_chat_invite_link.return_value = SimpleNamespace(invite_link=self.link)
+
+        await show_trade(self.context, 42, begin_check=True)
+        self.assertIn(self.link, self.bot.send_message.await_args.kwargs["text"])
+        self.assertNotIn("trade_awaiting_uid", self.context.user_data)
+        self.bot.approve_chat_join_request.reset_mock()
+        await reward_join_request(self.join(link=old_link), self.context)
+        await reward_join_request(self.join(), self.context)
+
+        self.verifier.verify.assert_not_awaited()
+        self.bot.approve_chat_join_request.assert_awaited_once_with(-100123, 42)
+        self.assertEqual(self.store.flagged_vip_reviews(), [(42, "balance_and_activity", flagged_at)])
+        self.assertEqual(self.store.due_vip_reviews(flagged_at + WEEK_MS), [(42, "123456", flagged_at)])
+
+    async def test_failed_approval_never_unlocks_rejoin(self):
+        self.bot.approve_chat_join_request.return_value = False
+        await issue_reward(self.context, 42, "123456")
+        await reward_join_request(self.join(), self.context)
+        self.assertIsNone(self.store.joined_vip_uid(42, -100123))
+        self.assertEqual(self.store.admission_for(invite_digest(self.link))["consumed"], 1)
+
+    async def test_confirmed_member_can_rejoin_after_reregistering_phone(self):
+        await issue_reward(self.context, 42, "123456")
+        await reward_join_request(self.join(), self.context)
+        self.store.delete(42)
+        self.store.save(42, "+15551234567")
+        self.assertIsNone(self.store.account(42)["xt_uid"])
+        self.link = "https://t.me/+new_link_after_reregistration"
+        self.bot.create_chat_invite_link.return_value = SimpleNamespace(invite_link=self.link)
+        self.assertEqual(await issue_reward(self.context, 42, "123456"), ("rejoin", self.link))
+
+    async def test_successful_join_is_bound_to_the_original_uid_and_channel(self):
+        self.store.claim_binding(42, "123456")
+        await issue_reward(self.context, 42, "123456")
+        await reward_join_request(self.join(), self.context)
+        self.assertEqual(await issue_reward(self.context, 42, "654321"), ("conflict", None))
+
+        self.store.save_uid(42, "123456", status="below_threshold")
+        self.context.bot_data["settings"] = replace(self.settings, xt_reward_channel_id=-100999)
+        self.assertIsNone(self.store.joined_vip_uid(42, -100999))
+        self.assertEqual(await issue_reward(self.context, 42, "123456"), ("conflict", None))
 
     async def test_api_error_and_failed_conditions_never_approve(self):
         self.bind()

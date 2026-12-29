@@ -119,18 +119,23 @@ The first successful claimant gets the UID; one UID cannot be claimed by two
 Telegram accounts, and each Telegram account can claim only one UID. Users are
 responsible for their UIDs. This does not prove exchange ownership; someone who
 knows another person's unclaimed eligible UID can claim it first. Binding
-reassignment has no public command. `TRADE_ADMIN_IDS` is only for channel setup.
+reassignment has no public command. Configured admins can view weekly flags
+with `/vipreview` in a private chat.
 
 Unknown/foreign/expired requests to the configured VIP channel are declined.
 Coordinate paid/manual member admissions with channel administrators; requests
 using external links are not auto-approved. Avoid other auto-entry invites or
-manual approvals that bypass the checks. This bot guards new requests, not
-existing member access or continuous balance conditions. Total-deposit rules and
-XT's historical coverage limitation remain unchanged.
+manual approvals that bypass the checks. New free VIP members need a current
+total XT balance of at least 100 USDT and an executed futures trade. Weekly
+reviews flag users below the threshold or without new futures activity for an
+admin. Returning members with a recorded successful bot admission to the
+same channel can get a fresh personal link without another XT check. Their
+weekly review schedule and flags carry forward.
 
-Phone deletion invalidates pending links but retains the security binding and
-persistent rate limit, so it cannot reset a used UID. Back up the complete SQLite
-file; do not restore only contact rows. All these records survive Docker rebuilds.
+Phone deletion invalidates pending links but retains the UID binding, weekly
+review state, and persistent rate limit. Back up the complete SQLite file
+so returning users keep their existing review history. These records survive
+Docker rebuilds.
 The bot stores link hashes, not generated invite URLs, and redacts invite URLs in logs.
 
 ## Operational limits
@@ -138,9 +143,9 @@ The bot stores link hashes, not generated invite URLs, and redacts invite URLs i
 The container limits RAM to 256 MB and CPU to half a core, rotates logs, and
 restarts unless stopped. Monitor with `docker stats --no-stream`. Slow XT queries
 can delay replies. Restarts reset pending UID conversations and cooldowns.
-XT history coverage/valuation needs confirmation. A live referred account below
-100 was tested; a live qualifying account has not yet been tested. The 10-channel
-model currently uses a text card. No remote deployment has been performed yet.
+Before enabling the new VIP checks, verify the production affiliate key can
+read both the balance and futures endpoints for a known test UID. The 10-channel
+model currently uses a text card.
 
 ## Phone database deployment
 

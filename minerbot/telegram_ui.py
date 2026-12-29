@@ -29,7 +29,7 @@ async def send_text(
     context: ContextTypes.DEFAULT_TYPE,
     user_id: int,
     text: str,
-    keyboard: InlineKeyboardMarkup | ReplyKeyboardMarkup,
+    keyboard: InlineKeyboardMarkup | ReplyKeyboardMarkup | None,
     *,
     bold_lines: tuple[str, ...] = (),
 ) -> None:

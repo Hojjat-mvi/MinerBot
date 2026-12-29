@@ -8,6 +8,7 @@ from .catalog import Product
 
 TRAINING_LABEL = "🎓 آموزش کار با صرافی XT"
 FREE_LABEL = "🎁 عضویت رایگان کانال VIP"
+REJOIN_LABEL = "🔑 دریافت لینک عضویت دوباره"
 MONTHLY_LABEL = "💳 اشتراک با پرداخت هزینه"
 SUBSCRIPTIONS_LABEL = "🎟 دریافت اشتراک"
 RESULTS_LABEL = "📊 برآیند معاملات"
@@ -139,6 +140,13 @@ def trade_section_keyboard() -> ReplyKeyboardMarkup:
         [KeyboardButton("💬 پشتیبانی", style="success")],
         [KeyboardButton("↩️ بازگشت به اتاق ترید")],
         [KeyboardButton("🏠 منوی اصلی")],
+    ], resize_keyboard=True, is_persistent=False, one_time_keyboard=False)
+
+
+def rejoin_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup([
+        [KeyboardButton(REJOIN_LABEL, style="success")],
+        *trade_section_keyboard().keyboard,
     ], resize_keyboard=True, is_persistent=False, one_time_keyboard=False)
 
 
